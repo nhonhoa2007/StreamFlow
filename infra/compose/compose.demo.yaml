@@ -1,0 +1,63 @@
+name: streamflow-demo
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    ports: ["127.0.0.1:15432:5432"]
+    environment:
+      POSTGRES_USER: streamflow
+      POSTGRES_PASSWORD: streamflow-demo
+      POSTGRES_DB: streamflow_demo
+    volumes: ["postgres:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "streamflow", "-d", "streamflow_demo"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  redis:
+    image: redis:7-alpine
+    ports: ["127.0.0.1:16379:6379"]
+    volumes: ["redis:/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  minio:
+    image: streamflow-demo-storage
+    build:
+      context: ../docker
+      dockerfile: demo-storage.Dockerfile
+    command: ["minio", "server", "/data"]
+    ports: ["127.0.0.1:19000:9000"]
+    environment:
+      MINIO_ROOT_USER: streamflow-demo
+      MINIO_ROOT_PASSWORD: streamflow-demo-local
+      MINIO_API_CORS_ALLOW_ORIGIN: http://127.0.0.1:13001
+      MC_HOST_local: http://streamflow-demo:streamflow-demo-local@127.0.0.1:9000
+    volumes: ["minio:/data"]
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  createbuckets:
+    image: streamflow-demo-storage
+    pull_policy: never
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        mc alias set demo http://minio:9000 streamflow-demo streamflow-demo-local
+        mc mb --ignore-existing demo/streamflow-demo
+        mc anonymous set none demo/streamflow-demo
+        mc anonymous set download demo/streamflow-demo/published
+        mc mb --ignore-existing demo/streamflow-demo-private
+        mc anonymous set none demo/streamflow-demo-private
+
+volumes:
+  postgres:
+  redis:
+  minio:

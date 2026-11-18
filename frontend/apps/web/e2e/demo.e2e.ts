@@ -1,0 +1,396 @@
+import { execFileSync } from "node:child_process";
+import { createHmac, randomUUID } from "node:crypto";
+import { type Page, expect, test } from "@playwright/test";
+
+const video = "StreamFlow Demo Video";
+const audio = "StreamFlow Demo Audio";
+const api = "http://127.0.0.1:13000";
+const web = "http://127.0.0.1:13001";
+
+async function registerThroughWeb(page: Page) {
+  const email = `${randomUUID()}@streamflow.test`;
+  await page.getByRole("button", { name: "Sign In", exact: true }).click();
+  const auth = page.getByRole("dialog");
+  await auth.getByRole("button", { name: "Create account", exact: true }).click();
+  await auth.getByLabel("Email address").fill(email);
+  await auth.getByLabel("Password", { exact: true }).fill(`Smoke-${randomUUID()}-1`);
+  await auth.getByRole("button", { name: "Create your account", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  return email;
+}
+
+async function signInAsDemoAdmin(page: Page) {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Sign In", exact: true }).click();
+  const auth = page.getByRole("dialog");
+  await auth.getByLabel("Email address").fill("demo-admin@streamflow.test");
+  await auth
+    .getByLabel("Password", { exact: true })
+    .fill(process.env.STREAMFLOW_DEMO_ADMIN_PASSWORD ?? "");
+  await auth.locator("form").getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+}
+
+async function openSample(page: Page, title: string) {
+  await page.goto(`/search?q=${encodeURIComponent(title)}`);
+  await page.getByRole("button", { name: `Open ${title}`, exact: true }).click();
+  await expect(page.getByRole("heading", { name: title, exact: true, level: 1 })).toBeVisible();
+}
+
+async function playSample(page: Page, title: string, action: string, from = 0) {
+  await page.getByRole("button", { name: action, exact: true }).click();
+  const player = page.getByRole("dialog");
+  await expect(player.getByRole("heading", { name: title, exact: true })).toBeVisible();
+  await expect
+    .poll(() =>
+      player.locator("video").evaluate((element) => (element as HTMLVideoElement).currentTime),
+    )
+    .toBeGreaterThan(from);
+}
+
+async function playPrivatePreview(page: Page, type: "Audio" | "Video") {
+  await page.getByRole("button", { name: "Open preview" }).click();
+  const preview = page.getByLabel(`${type} preview`, { exact: true });
+  await preview.evaluate((element: HTMLMediaElement) => {
+    element.muted = true;
+    void element.play().catch(() => undefined);
+  });
+  await expect
+    .poll(() => preview.evaluate((element: HTMLMediaElement) => element.currentTime))
+    .toBeGreaterThan(0.1);
+}
+
+function expireJwt(header: string) {
+  const [algorithm, claims] = header.replace(/^Bearer /, "").split(".");
+  const payload = JSON.parse(Buffer.from(claims, "base64url").toString());
+  const encoded = Buffer.from(JSON.stringify({ ...payload, exp: 1 })).toString("base64url");
+  const unsigned = `${algorithm}.${encoded}`;
+  const secret = process.env.STREAMFLOW_DEMO_JWT_SECRET;
+  if (!secret) throw new Error("Demo test JWT secret is missing");
+  return `Bearer ${unsigned}.${createHmac("sha256", secret).update(unsigned).digest("base64url")}`;
+}
+
+test("a guest can discover and play the generated HLS video and audio", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Discover", exact: true })).toBeVisible();
+  await playSample(page, video, "Watch now", 0.1);
+  await page.getByRole("button", { name: "Stop playback" }).click();
+  await openSample(page, audio);
+  await playSample(page, audio, "Listen now", 0.1);
+});
+
+test("an expired access token refreshes during a favorite and the user can resume playback", async ({
+  page,
+}) => {
+  await openSample(page, video);
+  await registerThroughWeb(page);
+
+  let favoriteRequests = 0;
+  await page.route("**/favorite", async (route) => {
+    if (route.request().method() !== "POST" || ++favoriteRequests !== 1) return route.continue();
+    const headers = route.request().headers();
+    await route.continue({
+      headers: { ...headers, authorization: expireJwt(headers.authorization) },
+    });
+  });
+  const refresh = page.waitForResponse(
+    (response) => response.url().endsWith("/v1/auth/refresh") && response.status() === 200,
+  );
+  await page.getByRole("button", { name: "My list", exact: true }).click();
+  await refresh;
+  await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+  expect(favoriteRequests).toBe(2);
+
+  await playSample(page, video, "Watch now", 1);
+  let progressRequests = 0;
+  await page.route("**/progress", (route) => {
+    if (route.request().method() !== "PUT" || ++progressRequests !== 1) return route.continue();
+    const headers = route.request().headers();
+    return route.continue({
+      headers: { ...headers, authorization: expireJwt(headers.authorization) },
+    });
+  });
+  const progressRefresh = page.waitForResponse(
+    (response) => response.url().endsWith("/v1/auth/refresh") && response.status() === 200,
+  );
+  const persisted = page.waitForResponse(
+    (response) => response.url().endsWith("/progress") && response.ok(),
+  );
+  await page.getByRole("button", { name: "Stop playback" }).click();
+  await Promise.all([persisted, progressRefresh]);
+  expect(progressRequests).toBeGreaterThanOrEqual(2);
+  await page.reload();
+  const resumed = page.waitForResponse(
+    (response) => response.url().endsWith("/start") && response.ok(),
+  );
+  await playSample(page, video, "Watch now", 1);
+  expect((await (await resumed).json()).positionMs).toBeGreaterThan(1000);
+  await page.getByRole("button", { name: "Stop playback" }).click();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByRole("button", { name: "Sign In", exact: true })).toBeVisible();
+});
+
+test("playlist changes recover from a stale reorder and persist through refresh", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await page.goto("/playlists");
+  await registerThroughWeb(page);
+  const name = `Demo playlist ${randomUUID()}`;
+  await page.getByRole("button", { name: "New playlist" }).click();
+  await page.getByPlaceholder("Playlist name").fill(name);
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(page.getByRole("link", { name, exact: true })).toBeVisible();
+
+  for (const title of [video, audio]) {
+    await openSample(page, title);
+    await page.getByRole("button", { name: "Playlist", exact: true }).click();
+    await page.getByRole("button", { name, exact: true }).click();
+    await expect(page.getByText("Added to playlist.")).toBeVisible();
+  }
+
+  await page.goto("/playlists");
+  await page.getByRole("link", { name, exact: true }).click();
+  const moveAudio = page.getByRole("button", { name: `Move ${audio} up` });
+  await page.route(
+    "**/items/reorder",
+    (route) =>
+      route.continue({ postData: { ...route.request().postDataJSON(), expectedVersion: 1 } }),
+    { times: 1 },
+  );
+  const conflict = page.waitForResponse(
+    (response) => response.url().endsWith("/items/reorder") && response.status() === 409,
+  );
+  await moveAudio.click();
+  await conflict;
+  await expect(page.getByRole("main").getByRole("alert")).toContainText(
+    "changed in another session",
+  );
+  await moveAudio.click();
+  await expect(page.getByRole("button", { name: `Move ${video} up` })).toBeEnabled();
+  await page.reload();
+  await expect(page.getByRole("button", { name: `Move ${audio} down` })).toBeEnabled();
+
+  await page
+    .getByRole("listitem")
+    .filter({ hasText: video })
+    .getByRole("button", { name: "Remove" })
+    .click();
+  await expect(page.getByRole("button", { name: `Move ${video} up` })).toHaveCount(0);
+  await page.getByRole("link", { name: "Playlists" }).click();
+  let renameRequests = 0;
+  await page.route("**/v1/playlists/*", (route) => {
+    if (route.request().method() !== "PATCH" || ++renameRequests !== 1) return route.continue();
+    const headers = route.request().headers();
+    return route.continue({
+      headers: { ...headers, authorization: expireJwt(headers.authorization) },
+    });
+  });
+  page.once("dialog", (dialog) => dialog.accept("Renamed demo playlist"));
+  await page.getByRole("button", { name: "Rename", exact: true }).click();
+  await expect(page.getByRole("link", { name: "Renamed demo playlist" })).toBeVisible();
+  expect(renameRequests).toBe(2);
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(page.getByText("No playlists yet.")).toBeVisible();
+});
+
+test("a creator previews a private upload, resubmits after rejection, and publishes after review", async ({
+  browser,
+  page,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto("/");
+  const ownerEmail = await registerThroughWeb(page);
+  await page.goto("/my-uploads");
+  const title = `Reviewed upload ${randomUUID()}`;
+  const buffer = execFileSync("ffmpeg", [
+    "-hide_banner",
+    "-loglevel",
+    "error",
+    "-f",
+    "lavfi",
+    "-i",
+    "testsrc2=size=320x180:rate=24",
+    "-t",
+    "5",
+    "-c:v",
+    "libx264",
+    "-pix_fmt",
+    "yuv420p",
+    "-movflags",
+    "+frag_keyframe+empty_moov",
+    "-f",
+    "mp4",
+    "pipe:1",
+  ]);
+  await page.getByLabel("Title", { exact: true }).fill(title);
+  await page.getByLabel("Media type", { exact: true }).selectOption("VIDEO");
+  await page
+    .getByLabel(/Media file/)
+    .setInputFiles({ name: "preview.mp4", mimeType: "video/mp4", buffer });
+  const initialized = page.waitForResponse(
+    (response) => response.url().endsWith("/v1/uploads/init") && response.ok(),
+  );
+  await page.getByRole("button", { name: "Upload media", exact: true }).click();
+  const upload = await (await initialized).json();
+  await expect(page).toHaveURL(`/my-uploads/${upload.mediaId}`);
+  await expect(page.getByText("Pending review", { exact: true })).toBeVisible({ timeout: 35_000 });
+
+  const directObject = new URL(upload.presignedUrl);
+  directObject.search = "";
+  expect((await request.get(directObject.href)).status()).toBe(403);
+  const manifestPath = `${api}/v1/playback/${upload.mediaId}/manifest`;
+  expect((await request.get(manifestPath)).status()).toBe(404);
+  const other = await request.post(`${api}/v1/auth/register`, {
+    data: { email: `${randomUUID()}@streamflow.test`, password: `Smoke-${randomUUID()}-1` },
+  });
+  expect(other.status()).toBe(201);
+  const otherAuth = { Authorization: `Bearer ${(await other.json()).accessToken}` };
+  expect(
+    (await request.get(`${api}/v1/me/media/${upload.mediaId}`, { headers: otherAuth })).status(),
+  ).toBe(404);
+  expect((await request.get(`${api}/v1/admin/reviews`, { headers: otherAuth })).status()).toBe(403);
+  await playPrivatePreview(page, "Video");
+
+  const admin = await browser.newContext({ baseURL: web });
+  try {
+    const reviewer = await admin.newPage();
+    await signInAsDemoAdmin(reviewer);
+    await reviewer.goto("/admin/reviews");
+    await reviewer.getByRole("link", { name: new RegExp(title) }).click();
+    await expect(reviewer.getByText(ownerEmail, { exact: true })).toBeVisible();
+    await playPrivatePreview(reviewer, "Video");
+    await reviewer.getByLabel("Rejection reason").fill("Please update the title");
+    await reviewer.getByRole("button", { name: "Reject upload" }).click();
+    await expect(reviewer.getByText("Rejected", { exact: true })).toBeVisible();
+
+    await page.reload();
+    await expect(page.getByText("Please update the title", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Edit details" }).click();
+    const revised = `${title} revised`;
+    await page.getByLabel("Title", { exact: true }).fill(revised);
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByRole("heading", { name: revised, exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Resubmit for review" }).click();
+    await expect(page.getByText("Pending review", { exact: true })).toBeVisible();
+    await reviewer.reload();
+    await reviewer.getByRole("button", { name: "Approve and publish" }).click();
+    await expect(reviewer.getByText("Published", { exact: true })).toBeVisible({ timeout: 30_000 });
+    const manifest = await request.get(manifestPath);
+    expect(manifest.ok()).toBe(true);
+    const masterUrl = (await manifest.json()).masterPlaylistUrl;
+    expect(new URL(masterUrl).pathname).toMatch(/^\/streamflow-demo\/published\//);
+    const guest = await browser.newPage({ baseURL: web });
+    try {
+      await guest.goto(`/media/${upload.mediaId}`);
+      await playSample(guest, revised, "Watch now", 0.1);
+    } finally {
+      await guest.close();
+    }
+
+    await page.goto("/my-uploads");
+    const audioTitle = `Reviewed audio ${randomUUID()}`;
+    const mp3 = execFileSync("ffmpeg", [
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      "-f",
+      "lavfi",
+      "-i",
+      "sine=frequency=600:sample_rate=44100",
+      "-t",
+      "5",
+      "-c:a",
+      "libmp3lame",
+      "-f",
+      "mp3",
+      "pipe:1",
+    ]);
+    await page.getByLabel("Title", { exact: true }).fill(audioTitle);
+    await page.getByLabel("Media file", { exact: true }).setInputFiles({
+      name: "preview.mp3",
+      mimeType: "audio/mpeg",
+      buffer: mp3,
+    });
+    await page.getByRole("button", { name: "Upload media", exact: true }).click();
+    await expect(page).toHaveURL(/\/my-uploads\/[\da-f-]+$/);
+    await expect(page.getByText("Pending review", { exact: true })).toBeVisible({
+      timeout: 35_000,
+    });
+    await playPrivatePreview(page, "Audio");
+    const audioId = new URL(page.url()).pathname.split("/").pop();
+    await reviewer.goto(`/admin/reviews/${audioId}`);
+    await playPrivatePreview(reviewer, "Audio");
+    await reviewer.getByRole("button", { name: "Approve and publish" }).click();
+    await expect(reviewer.getByText("Published", { exact: true })).toBeVisible({ timeout: 30_000 });
+    await page.goto(`/media/${audioId}`);
+    await playSample(page, audioTitle, "Listen now", 0.1);
+    await page.getByRole("button", { name: "Stop playback" }).click();
+
+    const audioManifestPath = `${api}/v1/playback/${audioId}/manifest`;
+    const audioManifest = await request.get(audioManifestPath);
+    expect(audioManifest.ok()).toBe(true);
+    const audioMasterUrl = (await audioManifest.json()).masterPlaylistUrl;
+    expect((await request.get(audioMasterUrl)).status()).toBe(200);
+    await page.goto(`/my-uploads/${audioId}`);
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.getByRole("button", { name: "Delete upload", exact: true }).click();
+    await expect(page).toHaveURL("/my-uploads");
+    expect((await request.get(audioManifestPath)).status()).toBe(404);
+    await expect
+      .poll(async () => [403, 404].includes((await request.get(audioMasterUrl)).status()), {
+        timeout: 20_000,
+      })
+      .toBe(true);
+  } finally {
+    await admin.close();
+  }
+});
+
+test("Studio recovers from interrupted verification and reports an invalid media file", async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(90_000);
+  await signInAsDemoAdmin(page);
+  await page.goto("/admin");
+  await page.getByRole("link", { name: "My uploads", exact: true }).last().click();
+  await page.getByLabel("Title", { exact: true }).fill(`Invalid demo clip ${randomUUID()}`);
+  await page.getByLabel("Media type", { exact: true }).selectOption("VIDEO");
+  await page.getByLabel(/Media file/).setInputFiles({
+    name: "invalid.mp4",
+    mimeType: "video/mp4",
+    buffer: Buffer.from("invalid video content"),
+  });
+  let initCount = 0;
+  await page.route("**/v1/uploads/init", (route) => {
+    if (route.request().method() === "POST") initCount++;
+    return route.continue();
+  });
+  await page.route("**/v1/uploads/*/complete", (route) =>
+    route.request().method() === "POST" ? route.abort("failed") : route.continue(),
+  );
+  await page.getByRole("button", { name: "Upload media", exact: true }).click();
+  const retryVerification = page.getByRole("button", { name: "Retry verification", exact: true });
+  await expect(retryVerification).toBeEnabled();
+  await page.unroute("**/v1/uploads/*/complete");
+  await retryVerification.click();
+  await expect(page).toHaveURL(/\/my-uploads\/[\da-f-]+$/);
+  await expect(page.getByText("Processing failed", { exact: true })).toBeVisible({
+    timeout: 30_000,
+  });
+  expect(initCount).toBe(1);
+  const mediaId = new URL(page.url()).pathname.split("/").pop();
+  await expect(page.getByRole("button", { name: "Retry processing", exact: true })).toBeEnabled();
+  const requeued = page.waitForResponse(
+    (response) => response.url().endsWith("/retry-processing") && response.status() === 201,
+  );
+  await page.getByRole("button", { name: "Retry processing", exact: true }).click();
+  await requeued;
+  await expect(page.getByText("Processing failed", { exact: true })).toBeVisible({
+    timeout: 30_000,
+  });
+  expect((await request.get(`${api}/v1/playback/${mediaId}/manifest`)).status()).toBe(404);
+});

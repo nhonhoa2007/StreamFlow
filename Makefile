@@ -1,4 +1,4 @@
-.PHONY: up up-storage down init dev build test check check-fix format typecheck db-migrate db-seed
+.PHONY: up up-storage down init dev demo demo-down build test check check-fix format typecheck db-migrate db-seed
 
 COMPOSE_FILE = infra/compose/compose.yaml
 
@@ -22,6 +22,12 @@ init: up
 
 dev:
 	pnpm run dev
+
+demo:
+	bash scripts/run-demo.sh
+
+demo-down:
+	docker compose --env-file /dev/null -f infra/compose/compose.demo.yaml down
 
 build:
 	pnpm run build

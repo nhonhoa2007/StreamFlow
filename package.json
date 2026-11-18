@@ -8,6 +8,7 @@
     "build": "turbo build",
     "test": "turbo test",
     "typecheck": "turbo typecheck",
+    "smoke:media": "node scripts/media-moderation-smoke.mjs",
     "check": "biome check .",
     "check:fix": "biome check --write .",
     "format": "biome format --write .",

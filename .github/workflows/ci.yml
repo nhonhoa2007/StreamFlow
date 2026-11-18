@@ -27,7 +27,13 @@ jobs:
           cache: "pnpm"
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile=false
+        run: pnpm install --frozen-lockfile
+
+      - name: Install media and Redis test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg redis-server
+          docker pull postgres:16-alpine
 
       - name: Biome check (Linter, Formatter, Imports)
         run: pnpm check
@@ -36,7 +42,36 @@ jobs:
         run: pnpm typecheck
 
       - name: Run Unit and Integration Tests
-        run: pnpm test
+        run: pnpm test --concurrency=1 -- --maxWorkers=3
 
       - name: Build applications and packages
         run: pnpm build
+
+      - name: Install Chromium
+        run: pnpm --filter @streamflow/web exec playwright install --with-deps chromium
+
+      - name: Run browser acceptance tests
+        run: pnpm --filter @streamflow/web test:e2e
+
+      - name: Verify isolated MinIO storage and media task recovery
+        env:
+          STORAGE_TEST_ENDPOINT: http://127.0.0.1:19000
+          STORAGE_TEST_ACCESS_KEY_ID: streamflow-demo
+          STORAGE_TEST_SECRET_ACCESS_KEY: streamflow-demo-local
+        run: |
+          pnpm --filter @streamflow/storage test --maxWorkers=2
+          pnpm --filter @streamflow/api exec vitest run test/media-moderation.e2e.test.ts --maxWorkers=1
+
+      - name: Verify clean API and worker image
+        run: |
+          docker build -f infra/docker/api.Dockerfile -t streamflow-api:ci .
+          docker run --rm --entrypoint sh streamflow-api:ci -ec '
+            test -r backend/apps/api/dist/main.js
+            node --input-type=module -e "await import(\"./backend/apps/media-worker/dist/index.js\")"
+            ffmpeg -version >/dev/null
+            ffprobe -version >/dev/null
+          '
+
+      - name: Stop demo containers
+        if: always()
+        run: make demo-down
