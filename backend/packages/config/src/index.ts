@@ -228,6 +228,13 @@ const ApiEnvRawSchema = z
     JWT_SECRET: jwtSecretSchema,
     API_PUBLIC_ORIGIN: httpOrigin.optional(),
     ENABLE_SWAGGER: z.enum(["true", "false"]).optional(),
+    KKPHIM_API_BASE_URL: httpOrigin.default("https://phimapi.com"),
+    KKPHIM_TIMEOUT_MS: z
+      .preprocess((value) => {
+        if (value === undefined || value === null || value === "") return 10000;
+        return typeof value === "string" ? Number(value) : value;
+      }, z.number().int().min(1).max(60000))
+      .default(10000),
   })
   .superRefine((env, ctx) =>
     validateEnvironment(env, ctx, { requireJwt: true, requireStorage: true }),

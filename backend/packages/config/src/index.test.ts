@@ -43,6 +43,8 @@ describe("parseApiEnv", () => {
       JWT_SECRET: validJwtSecret,
       REDIS_URL: "redis://127.0.0.1:6379",
       CACHE_TTL_SECONDS: 60,
+      KKPHIM_API_BASE_URL: "https://phimapi.com",
+      KKPHIM_TIMEOUT_MS: 10000,
       TRANSCODE_QUEUE_NAME: "media-transcode-queue",
       MEDIA_TASK_QUEUE_NAME: "media-task-queue",
       TRANSCODE_CONCURRENCY: 2,
@@ -90,6 +92,8 @@ describe("parseApiEnv", () => {
       JWT_SECRET: validJwtSecret,
       REDIS_URL: "redis://cache.internal:6380",
       CACHE_TTL_SECONDS: 120,
+      KKPHIM_API_BASE_URL: "https://phimapi.com",
+      KKPHIM_TIMEOUT_MS: 10000,
       TRANSCODE_QUEUE_NAME: "custom-queue",
       MEDIA_TASK_QUEUE_NAME: "media-task-queue",
       TRANSCODE_CONCURRENCY: 4,
@@ -281,5 +285,43 @@ describe("parseApiEnv", () => {
     expect(config.JWT_SECRET).toBeUndefined();
   });
 
+  it("parses an optional KKPhim origin and request timeout", () => {
+    const config = parseValidEnv({
+      DATABASE_URL: validDbUrl,
+      JWT_SECRET: validJwtSecret,
+      KKPHIM_API_BASE_URL: "https://mirror.example/",
+      KKPHIM_TIMEOUT_MS: "15000",
+    });
+    expect(config.KKPHIM_API_BASE_URL).toBe("https://mirror.example");
+    expect(config.KKPHIM_TIMEOUT_MS).toBe(15000);
+  });
 
+  it.each([
+    "ftp://example.com",
+    "https://user:secret@example.com",
+    "https://example.com/api",
+    "https://example.com?x=1",
+    "not-a-url",
+  ])("rejects an invalid KKPhim origin %s", (origin) => {
+    expect(() =>
+      parseValidEnv({
+        DATABASE_URL: validDbUrl,
+        JWT_SECRET: validJwtSecret,
+        KKPHIM_API_BASE_URL: origin,
+      }),
+    ).toThrow(/KKPHIM_API_BASE_URL/);
+  });
+
+  it.each(["0", "-1", "60001", "fast", "1.5"])(
+    "rejects an invalid KKPhim timeout %s",
+    (timeout) => {
+      expect(() =>
+        parseValidEnv({
+          DATABASE_URL: validDbUrl,
+          JWT_SECRET: validJwtSecret,
+          KKPHIM_TIMEOUT_MS: timeout,
+        }),
+      ).toThrow(/KKPHIM_TIMEOUT_MS/);
+    },
+  );
 });

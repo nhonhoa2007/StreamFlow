@@ -1,7 +1,7 @@
-import { Home, ListMusic, type LucideIcon, Search } from "lucide-react";
+import { Film, Home, ListMusic, type LucideIcon, Search } from "lucide-react";
 
 export interface NavItem {
-  id: "home" | "search" | "library";
+  id: "home" | "search" | "kkphim" | "library";
   href: string;
   label: string;
   icon: LucideIcon;
@@ -10,6 +10,7 @@ export interface NavItem {
 export const navItems: NavItem[] = [
   { id: "home", href: "/", icon: Home, label: "Home" },
   { id: "search", href: "/search", icon: Search, label: "Search" },
+  { id: "kkphim", href: "/kkphim", icon: Film, label: "KKPhim" },
   { id: "library", href: "/library", icon: ListMusic, label: "Your Library" },
 ];
 

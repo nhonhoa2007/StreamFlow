@@ -135,7 +135,7 @@ describe("Swagger HTTP documentation", () => {
     });
     expect(doc.paths["/v1/auth/me"].get?.security).toEqual([{ bearer: [] }]);
     expect(doc.paths["/v1/auth/refresh"].post?.security).toEqual([{ refreshCookie: [] }]);
-    for (const path of ["/v1/media", "/v1/playback/{id}/manifest"]) {
+    for (const path of ["/v1/media", "/v1/kkphim/movies", "/v1/playback/{id}/manifest"]) {
       expect(doc.paths[path].get?.security ?? []).toEqual([]);
     }
     expect(doc.paths["/v1/media"].get?.parameters).toEqual(

@@ -14,6 +14,7 @@ import { CacheModule } from "./cache/cache.module.js";
 import { API_CONFIG_TOKEN, DATABASE_HANDLE_TOKEN } from "./constants.js";
 import { ExperimentsModule } from "./experiments/experiments.module.js";
 import { HealthModule } from "./health/health.module.js";
+import { KkphimModule } from "./kkphim/kkphim.module.js";
 import { LibraryModule } from "./library/library.module.js";
 import { MediaModule } from "./media/media.module.js";
 import { MetricsModule } from "./metrics/metrics.module.js";
@@ -37,6 +38,7 @@ export class AppModule {
       MetricsModule.register(databaseHandle),
       HealthModule.register(databaseHandle),
       MediaModule.register(databaseHandle),
+      KkphimModule.register(config),
       AuthModule.register(config, databaseHandle),
       AdminModule.register(databaseHandle),
       LibraryModule.register(databaseHandle),
@@ -95,6 +97,8 @@ export async function buildApp(
     API_PUBLIC_ORIGIN: configInput.API_PUBLIC_ORIGIN,
     REDIS_URL: configInput.REDIS_URL ?? "redis://127.0.0.1:6379",
     CACHE_TTL_SECONDS: configInput.CACHE_TTL_SECONDS ?? 60,
+    KKPHIM_API_BASE_URL: configInput.KKPHIM_API_BASE_URL ?? "https://phimapi.com",
+    KKPHIM_TIMEOUT_MS: configInput.KKPHIM_TIMEOUT_MS ?? 10000,
     TRANSCODE_QUEUE_NAME: configInput.TRANSCODE_QUEUE_NAME ?? "media-transcode-queue",
     MEDIA_TASK_QUEUE_NAME: configInput.MEDIA_TASK_QUEUE_NAME ?? "media-task-queue",
     TRANSCODE_CONCURRENCY: configInput.TRANSCODE_CONCURRENCY ?? 2,

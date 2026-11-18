@@ -7,10 +7,11 @@ vi.mock("../lib/auth-context", () => ({
   useAuth: () => ({ user: null, openAuthModal: vi.fn(), logout: vi.fn() }),
 }));
 describe("mobile navigation", () => {
-  it("includes Home, Search, Library and an accessible Profile action", () => {
+  it("includes KKPhim alongside local routes and an accessible Profile action", () => {
     const markup = renderToStaticMarkup(createElement(MobileNav));
     expect(markup).toContain('href="/"');
     expect(markup).toContain('href="/search"');
+    expect(markup).toContain('href="/kkphim"');
     expect(markup).toContain('href="/library"');
     expect(markup).toContain('aria-label="Open profile"');
   });

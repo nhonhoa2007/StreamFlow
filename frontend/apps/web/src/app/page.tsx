@@ -1,4 +1,6 @@
+import { Suspense } from "react";
 import { CatalogView } from "../components/catalog";
+import { KkphimHomeLoading, KkphimHomeSection } from "../components/kkphim-home";
 import { fetchMedia } from "../lib/media-api";
 export const dynamic = "force-dynamic";
 export default async function HomePage() {
@@ -10,6 +12,10 @@ export default async function HomePage() {
       initialNextCursor={data?.nextCursor}
       initialHasMore={data?.hasMore}
       error={error}
-    />
+    >
+      <Suspense fallback={<KkphimHomeLoading />}>
+        <KkphimHomeSection />
+      </Suspense>
+    </CatalogView>
   );
 }

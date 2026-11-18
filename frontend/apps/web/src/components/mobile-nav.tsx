@@ -15,7 +15,7 @@ export function MobileNav() {
     <>
       <nav
         aria-label="Mobile navigation"
-        className="fixed inset-x-0 bottom-0 z-50 grid grid-cols-4 border-t border-white/10 bg-sf-base px-3 py-2  lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-50 grid grid-cols-5 border-t border-white/10 bg-sf-base px-3 py-2  lg:hidden"
       >
         {navItems.map((item) => {
           const Icon = item.icon;
