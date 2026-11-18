@@ -45,6 +45,8 @@ export interface FetchMediaResult {
   error?: string;
 }
 
+import { authenticatedFetch } from "./auth-fetch";
+
 const unavailableError = "Media service is currently unavailable. Please try again later.";
 const invalidDataError = "Received invalid data from media service.";
 
@@ -58,8 +60,7 @@ export async function fetchCurrentUser(
   baseUrl?: string,
 ): Promise<{ data?: UserSummary; error?: string }> {
   try {
-    const response = await fetch(`${getApiBaseUrl(baseUrl)}/v1/auth/me`, {
-      headers: { Authorization: `Bearer ${token}` },
+    const response = await authenticatedFetch(`${getApiBaseUrl(baseUrl)}/v1/auth/me`, token, {
       cache: "no-store",
     });
     if (!response.ok) return { error: "Your profile is currently unavailable." };
@@ -71,12 +72,15 @@ export async function fetchCurrentUser(
 }
 
 export function getApiBaseUrl(baseUrl?: string): string {
-  return (
+  const serverOverride =
+    typeof window === "undefined" ? process.env.SERVER_API_BASE_URL : undefined;
+  const configuredBaseUrl =
     baseUrl ||
+    serverOverride ||
     process.env.NEXT_PUBLIC_API_BASE_URL ||
-    process.env.API_BASE_URL ||
-    "http://127.0.0.1:3000"
-  );
+    (typeof window === "undefined" ? process.env.API_BASE_URL : undefined) ||
+    "http://127.0.0.1:3000";
+  return configuredBaseUrl.replace(/\/+$/, "");
 }
 
 export async function fetchMedia(
@@ -211,10 +215,7 @@ export async function fetchContinueWatching(
 
   const apiHost = getApiBaseUrl(baseUrl);
   try {
-    const res = await fetch(`${apiHost}/v1/library/continue`, {
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
+    const res = await authenticatedFetch(`${apiHost}/v1/library/continue`, token, {
       cache: "no-store",
     });
 
@@ -242,13 +243,13 @@ async function playlistRequest<T>(
   baseUrl?: string,
 ): Promise<PlaylistRequestResult<T>> {
   try {
-    const response = await fetch(`${getApiBaseUrl(baseUrl)}${path}`, {
+    const headers = new Headers(init.headers);
+    if (init.body != null && !headers.has("Content-Type")) {
+      headers.set("Content-Type", "application/json");
+    }
+    const response = await authenticatedFetch(`${getApiBaseUrl(baseUrl)}${path}`, token, {
       ...init,
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-        ...(init.headers ?? {}),
-      },
+      headers,
     });
     const json = await response.json().catch(() => undefined);
     if (!response.ok) {
@@ -421,8 +422,7 @@ export async function fetchFavorites(
 ): Promise<{ items: FavoriteItem[]; error?: string }> {
   const apiHost = getApiBaseUrl(baseUrl);
   try {
-    const res = await fetch(`${apiHost}/v1/library/favorites`, {
-      headers: { Authorization: `Bearer ${token}` },
+    const res = await authenticatedFetch(`${apiHost}/v1/library/favorites`, token, {
       cache: "no-store",
     });
     if (!res.ok) return { items: [], error: "Your library is currently unavailable." };
@@ -442,10 +442,13 @@ export async function startPlayback(
 ): Promise<{ data?: StartPlaybackResponse; error?: string }> {
   const apiHost = getApiBaseUrl(baseUrl);
   try {
-    const res = await fetch(`${apiHost}/v1/playback/${encodeURIComponent(mediaId)}/start`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    const res = await authenticatedFetch(
+      `${apiHost}/v1/playback/${encodeURIComponent(mediaId)}/start`,
+      token,
+      {
+        method: "POST",
+      },
+    );
     if (!res.ok) return { error: "Unable to start playback." };
     const parsed = StartPlaybackResponseSchema.safeParse(await readJson(res));
     return parsed.success ? { data: parsed.data } : { error: invalidDataError };
@@ -462,13 +465,13 @@ export async function updatePlaybackProgress(
 ): Promise<{ data?: ProgressResponse; error?: string }> {
   const apiHost = getApiBaseUrl(baseUrl);
   try {
-    const res = await fetch(
+    const res = await authenticatedFetch(
       `${apiHost}/v1/playback/sessions/${encodeURIComponent(sessionId)}/progress`,
+      token,
       {
         method: "PUT",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
         },
         body: JSON.stringify(payload),
       },
@@ -491,11 +494,8 @@ export async function toggleFavorite(
   const method = isFavorited ? "DELETE" : "POST";
 
   try {
-    const res = await fetch(`${apiHost}/v1/media/${mediaId}/favorite`, {
+    const res = await authenticatedFetch(`${apiHost}/v1/media/${mediaId}/favorite`, token, {
       method,
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
     });
 
     if (!res.ok) {

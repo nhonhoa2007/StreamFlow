@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useSyncExternalStore,
 } from "react";
 import { useAuth } from "./auth-context";
@@ -21,16 +22,23 @@ const LibraryContext = createContext<{
   refresh: () => void;
 } | null>(null);
 export function LibraryProvider({ children }: { children: ReactNode }) {
-  const { accessToken, openAuthModal } = useAuth();
-  const store = useMemo(
-    () =>
-      new LibraryStore({
-        fetch: () => (accessToken ? fetchFavorites(accessToken) : Promise.resolve({ items: [] })),
-        mutate: (id, before) =>
-          accessToken ? toggleFavorite(accessToken, id, before) : Promise.resolve(before),
-      }),
-    [accessToken],
-  );
+  const { user, accessToken, openAuthModal } = useAuth();
+  const ownerId = user?.id;
+  const session = useRef({ ownerId, accessToken });
+  session.current = { ownerId, accessToken };
+  const store = useMemo(() => {
+    const token = () => (session.current.ownerId === ownerId ? session.current.accessToken : null);
+    return new LibraryStore({
+      fetch: () => {
+        const current = token();
+        return current ? fetchFavorites(current) : Promise.resolve({ items: [] });
+      },
+      mutate: (id, before) => {
+        const current = token();
+        return current ? toggleFavorite(current, id, before) : Promise.resolve(before);
+      },
+    });
+  }, [ownerId]);
   const state = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
   useEffect(() => {
     store.activate();

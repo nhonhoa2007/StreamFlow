@@ -26,6 +26,25 @@ describe("getApiBaseUrl", () => {
     expect(getApiBaseUrl()).toBe("https://api.streamflow.example");
     vi.unstubAllEnvs();
   });
+
+  it("removes a trailing slash so endpoint paths do not contain a double slash", () => {
+    vi.stubEnv("NEXT_PUBLIC_API_BASE_URL", "https://api.streamflow.example/");
+    expect(getApiBaseUrl()).toBe("https://api.streamflow.example");
+    vi.unstubAllEnvs();
+  });
+
+  it("uses the server override for server requests without changing the browser origin", () => {
+    vi.stubEnv("NEXT_PUBLIC_API_BASE_URL", "https://api.streamflow.example");
+    vi.stubEnv("SERVER_API_BASE_URL", "http://api:3000");
+    try {
+      expect(getApiBaseUrl()).toBe("http://api:3000");
+      vi.stubGlobal("window", {});
+      expect(getApiBaseUrl()).toBe("https://api.streamflow.example");
+    } finally {
+      vi.unstubAllEnvs();
+      vi.unstubAllGlobals();
+    }
+  });
 });
 
 describe("fetchMedia", () => {
@@ -265,7 +284,7 @@ describe("authenticated library and playback helpers", () => {
 
     const result = await fetchFavorites("session-token", "http://localhost:3000");
     expect(fetchSpy).toHaveBeenCalledWith("http://localhost:3000/v1/library/favorites", {
-      headers: { Authorization: "Bearer session-token" },
+      headers: new Headers({ Authorization: "Bearer session-token" }),
       cache: "no-store",
     });
     expect(result.items).toEqual([]);
@@ -307,7 +326,7 @@ describe("authenticated library and playback helpers", () => {
       "http://localhost:3000/v1/playback/22222222-2222-2222-2222-222222222222/start",
       {
         method: "POST",
-        headers: { Authorization: "Bearer session-token" },
+        headers: new Headers({ Authorization: "Bearer session-token" }),
       },
     );
     expect(fetchSpy).toHaveBeenNthCalledWith(
@@ -315,10 +334,10 @@ describe("authenticated library and playback helpers", () => {
       "http://localhost:3000/v1/playback/sessions/11111111-1111-1111-1111-111111111111/progress",
       {
         method: "PUT",
-        headers: {
+        headers: new Headers({
           "Content-Type": "application/json",
           Authorization: "Bearer session-token",
-        },
+        }),
         body: JSON.stringify({ sequence: 1, positionMs: 1200 }),
       },
     );
@@ -340,9 +359,9 @@ describe("toggleFavorite", () => {
     const res = await toggleFavorite("token", "media-id-1", false, "http://localhost:3000");
     expect(fetchSpy).toHaveBeenCalledWith("http://localhost:3000/v1/media/media-id-1/favorite", {
       method: "POST",
-      headers: {
+      headers: new Headers({
         Authorization: "Bearer token",
-      },
+      }),
     });
     expect(res).toBe(true);
   });
@@ -357,9 +376,9 @@ describe("toggleFavorite", () => {
     const res = await toggleFavorite("token", "media-id-1", true, "http://localhost:3000");
     expect(fetchSpy).toHaveBeenCalledWith("http://localhost:3000/v1/media/media-id-1/favorite", {
       method: "DELETE",
-      headers: {
+      headers: new Headers({
         Authorization: "Bearer token",
-      },
+      }),
     });
     expect(res).toBe(false);
   });
@@ -522,7 +541,7 @@ describe("playlist API", () => {
     expect(fetchSpy).toHaveBeenCalledWith(
       "http://localhost:3000/v1/playlists",
       expect.objectContaining({
-        headers: expect.objectContaining({ Authorization: "Bearer token" }),
+        headers: new Headers({ Authorization: "Bearer token" }),
       }),
     );
     expect(fetchSpy.mock.calls[2]?.[0]).toContain(`/v1/playlists/${playlist.id}`);

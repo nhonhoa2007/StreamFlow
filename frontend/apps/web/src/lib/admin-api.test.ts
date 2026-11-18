@@ -22,7 +22,7 @@ describe("admin api", () => {
     expect(fetchMock).toHaveBeenCalledWith(
       "http://api/v1/admin/media",
       expect.objectContaining({
-        headers: expect.objectContaining({ Authorization: "Bearer token" }),
+        headers: new Headers({ Authorization: "Bearer token", "Content-Type": "application/json" }),
       }),
     );
   });

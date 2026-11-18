@@ -9,6 +9,7 @@ import {
   type TranscodeJobStatusResponse,
   TranscodeJobStatusResponseSchema,
 } from "@streamflow/contracts";
+import { authenticatedFetch } from "./auth-fetch";
 import { getApiBaseUrl } from "./media-api";
 
 export type AdminResult<T> = { data?: T; error?: string; status?: number };
@@ -22,10 +23,9 @@ async function request<T>(
   baseUrl?: string,
 ): Promise<AdminResult<T>> {
   try {
-    const response = await fetch(`${getApiBaseUrl(baseUrl)}${path}`, {
+    const response = await authenticatedFetch(`${getApiBaseUrl(baseUrl)}${path}`, token, {
       ...init,
       headers: {
-        Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
         ...(init.headers ?? {}),
       },

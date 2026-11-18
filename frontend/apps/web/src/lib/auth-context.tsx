@@ -1,6 +1,16 @@
 "use client";
 
-import { type ReactNode, createContext, useCallback, useContext, useEffect, useState } from "react";
+import {
+  type ReactNode,
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { browserSession } from "./auth-fetch";
 import { getApiBaseUrl } from "./media-api";
 
 export interface AuthUser {
@@ -24,87 +34,54 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<AuthUser | null>(null);
-  const [accessToken, setAccessToken] = useState<string | null>(null);
+  const auth = useSyncExternalStore(
+    browserSession.subscribe,
+    browserSession.getSnapshot,
+    () => null,
+  );
   const [isLoading, setIsLoading] = useState(true);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const channel = useRef<BroadcastChannel | null>(null);
 
-  // Silent refresh on initial mount
   useEffect(() => {
-    async function attemptSilentRefresh() {
-      try {
-        const res = await fetch(`${getApiBaseUrl()}/v1/auth/refresh`, {
-          method: "POST",
-          credentials: "include",
-        });
-        if (res.ok) {
-          const data = await res.json();
-          setAccessToken(data.accessToken);
-          setUser(data.user);
-        }
-      } catch {
-        // user stays logged out
-      } finally {
-        setIsLoading(false);
-      }
+    let active = true;
+    void browserSession.restore(getApiBaseUrl()).finally(() => {
+      if (active) setIsLoading(false);
+    });
+    if (typeof BroadcastChannel !== "undefined") {
+      channel.current = new BroadcastChannel("streamflow-auth");
+      channel.current.onmessage = (event) => {
+        if (event.data === "logout") browserSession.clear();
+      };
     }
-    attemptSilentRefresh();
+    return () => {
+      active = false;
+      channel.current?.close();
+      channel.current = null;
+    };
   }, []);
 
-  const login = useCallback(async (email: string, password: string) => {
-    try {
-      const res = await fetch(`${getApiBaseUrl()}/v1/auth/login`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ email, password }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        return { success: false, error: data.message || "Login failed" };
-      }
-      setAccessToken(data.accessToken);
-      setUser(data.user);
-      setIsAuthModalOpen(false);
-      return { success: true };
-    } catch {
-      return { success: false, error: "Network error. Please try again." };
-    }
-  }, []);
+  const authenticate = useCallback(
+    async (action: "login" | "register", email: string, password: string) => {
+      const result = await browserSession.authenticate(getApiBaseUrl(), action, email, password);
+      if (result.success) setIsAuthModalOpen(false);
+      return result;
+    },
+    [],
+  );
+  const login = useCallback(
+    (email: string, password: string) => authenticate("login", email, password),
+    [authenticate],
+  );
+  const register = useCallback(
+    (email: string, password: string) => authenticate("register", email, password),
+    [authenticate],
+  );
 
-  const register = useCallback(async (email: string, password: string) => {
-    try {
-      const res = await fetch(`${getApiBaseUrl()}/v1/auth/register`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ email, password }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        return { success: false, error: data.message || "Registration failed" };
-      }
-      setAccessToken(data.accessToken);
-      setUser(data.user);
-      setIsAuthModalOpen(false);
-      return { success: true };
-    } catch {
-      return { success: false, error: "Network error. Please try again." };
-    }
-  }, []);
-
-  const logout = useCallback(async () => {
-    try {
-      await fetch(`${getApiBaseUrl()}/v1/auth/logout`, {
-        method: "POST",
-        credentials: "include",
-      });
-    } catch {
-      // ignore
-    } finally {
-      setAccessToken(null);
-      setUser(null);
-    }
+  const logout = useCallback(() => {
+    const pending = browserSession.logout(getApiBaseUrl());
+    channel.current?.postMessage("logout");
+    return pending;
   }, []);
 
   const openAuthModal = useCallback(() => setIsAuthModalOpen(true), []);
@@ -113,8 +90,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return (
     <AuthContext.Provider
       value={{
-        user,
-        accessToken,
+        user: auth?.user ?? null,
+        accessToken: auth?.accessToken ?? null,
         isLoading,
         login,
         register,

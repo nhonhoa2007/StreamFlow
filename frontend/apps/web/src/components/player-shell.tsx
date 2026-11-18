@@ -31,7 +31,7 @@ export function PlayerShell() {
   const [playbackRate, setPlaybackRate] = useState(1);
   const [subtitleUrl, setSubtitleUrl] = useState<string | undefined>();
   const lastSave = useRef(0);
-  const sync = useRef<{ sessionId: string; token: string; tracker: ProgressSync } | null>(null);
+  const sync = useRef<{ sessionId: string; tracker: ProgressSync } | null>(null);
   const loaded = useRef(false);
 
   useEffect(() => {
@@ -118,10 +118,9 @@ export function PlayerShell() {
     if (!token || !current.sessionId || (!force && Date.now() - lastSave.current < 10000)) return;
     lastSave.current = Date.now();
     const sessionId = current.sessionId;
-    if (sync.current?.sessionId !== sessionId || sync.current?.token !== token) {
+    if (sync.current?.sessionId !== sessionId) {
       sync.current = {
         sessionId,
-        token,
         tracker: new ProgressSync(
           (payload) => updatePlaybackProgress(token, sessionId, payload),
           () => {

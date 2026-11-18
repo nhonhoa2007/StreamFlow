@@ -6,6 +6,15 @@
       "dependsOn": ["^build"],
       "outputs": ["dist/**", ".next/**", "!node_modules/**"]
     },
+    "@streamflow/web#build": {
+      "dependsOn": ["^build"],
+      "env": [
+        "NEXT_PUBLIC_API_BASE_URL",
+        "SERVER_API_BASE_URL",
+        "API_BASE_URL"
+      ],
+      "outputs": [".next/**", "!.next/cache/**"]
+    },
     "test": {
       "dependsOn": ["^build"],
       "cache": false,
@@ -16,6 +25,15 @@
       "outputs": []
     },
     "dev": {
+      "cache": false,
+      "persistent": true
+    },
+    "@streamflow/web#dev": {
+      "passThroughEnv": [
+        "NEXT_PUBLIC_API_BASE_URL",
+        "SERVER_API_BASE_URL",
+        "API_BASE_URL"
+      ],
       "cache": false,
       "persistent": true
     },
