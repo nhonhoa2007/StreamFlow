@@ -104,13 +104,46 @@ pnpm install
 ```bash
 make init
 ```
-This command starts PostgreSQL 16 via Docker Compose, waits for its healthcheck (`pg_isready`), executes Drizzle migrations, and seeds 10 sample media items (5 audio, 5 video).
+This command starts PostgreSQL 16 via Docker Compose, waits for its healthcheck (`pg_isready`), executes Drizzle migrations, and seeds 10 metadata-only drafts (5 audio, 5 video).
 
 ### Step 3: Run Development Servers
 ```bash
 make dev
 ```
 Runs both **API (http://127.0.0.1:3000)** and **Web (http://127.0.0.1:3001)** concurrently via Turborepo.
+
+### Playable local demo
+
+Run `make demo` with Docker Compose, curl, FFmpeg (with libx264 and libmp3lame), and FFprobe installed. The command starts an isolated PostgreSQL, Redis, and MinIO project, builds and runs the API and media worker, and starts the web app at [127.0.0.1:13001](http://127.0.0.1:13001). It generates two short samples, uploads them to the private bucket, approves them through the review API, and verifies both published HLS playlists.
+
+The demo binds to loopback on ports `13000`, `13001`, `15432`, `16379`, and `19000`. Free these ports if a service reports an address conflict. Press Ctrl-C to stop the application processes and run `make demo-down` to stop the containers. Subsequent runs reuse the demo volumes and samples. The public demo bucket is readable on the loopback interface. The private bucket stores the original uploads and review assets. To sign in to Studio, launch with `STREAMFLOW_DEMO_ADMIN_PASSWORD` set to a local test password and use `demo-admin@streamflow.test`.
+
+The first run builds the demo storage image from pinned MinIO and `mc` source releases. Docker needs access to its base images and the Go module proxy for this build. [MinIO source release](https://github.com/minio/minio/releases/tag/RELEASE.2025-10-15T17-29-55Z)
+
+### Creator uploads and review
+
+Sign in and open **My uploads** to submit an audio or video file. The upload form shows the server's file size limits. Open a processed submission to preview it privately. Administrators use **Review queue** to approve or reject it. Owners can edit and resubmit a rejected upload. Approval schedules publication of HLS derivatives to the public bucket.
+
+Provision two distinct buckets before deploying this flow. Allow browser PUT requests from the web origin on the private bucket and anonymous playback reads on the public bucket. Set `STORAGE_PUBLIC_ENDPOINT` if browsers use a different S3 endpoint from the API, and set `STORAGE_PUBLIC_URL` for the public CDN. Use the Cloudflare purge settings when the public domain caches media.
+
+The moderation migration preserves legacy metadata and library relations. Previously published rows require a verified private upload and review. Inventory existing public objects and CDN URLs before rollout so the operator can decide which objects to migrate or remove.
+
+See the [moderation runbook](docs/runbooks/user-media-moderation.md) for local setup, storage permissions, and task recovery.
+
+### KKPhim Movies
+
+Open [Phim KKPhim](http://localhost:3001/kkphim) from the navigation or the home page to browse newly updated movies, search by title, and open movie details with server/episode selection. Posters, metadata, and playback links come from KKPhim through the StreamFlow API. The episode player uses HLS, with the provider's embedded player available as a fallback when supplied.
+
+The default upstream is `https://phimapi.com`; no API key or movie import is required. The API server needs outbound HTTPS access to that host, and viewers need access to the image and streaming hosts returned by the provider. Optional backend settings:
+
+```dotenv
+KKPHIM_API_BASE_URL=https://phimapi.com
+KKPHIM_TIMEOUT_MS=10000
+```
+
+KKPhim metadata uses the existing Redis cache and singleflight behavior. Upstream failures show retryable errors. External movies have their own provider IDs and are not added to local favorites, playlists, or playback history; those features continue to apply to locally managed media.
+
+Run the live browser check with `STREAMFLOW_KKPHIM_LIVE=1 pnpm --filter @streamflow/web exec playwright test kkphim-live.e2e.ts`. Set `STREAMFLOW_KKPHIM_LIVE_SLUG` to a title with two servers and both HLS and embed URLs when the default title changes upstream.
 
 ---
 
@@ -130,11 +163,45 @@ StreamFlow separates the database from optional object storage:
 
 ## 4. Key Endpoints
 
+### Swagger / OpenAPI
+
+With the API running, open [Swagger UI](http://localhost:3000/docs) to browse and
+try the endpoints. Download [OpenAPI JSON](http://localhost:3000/docs-json) for
+Postman or other OpenAPI tools. Adjust the port if `PORT` is not `3000`.
+
+Swagger is enabled by default in development/test and disabled in production.
+Set `ENABLE_SWAGGER=true` or `ENABLE_SWAGGER=false` to override this, then restart
+the API. Disabling Swagger removes the UI, its assets, and the JSON route. When
+enabled, the documentation itself is accessible without login.
+
+To try protected endpoints:
+
+1. Execute `POST /v1/auth/login` (or register) in Swagger with your credentials.
+2. Copy `accessToken` from the response, click **Authorize**, and paste the token
+   into the **bearer** field, without the `Bearer ` prefix.
+3. Call the protected endpoint. Admin operations require an account with the
+   `ADMIN` role.
+
+Login/register also set the HttpOnly `refresh_token` cookie. On the same API
+origin, the browser sends it automatically to refresh/logout; do not paste it
+into the cookie authorization field. After refreshing, replace the bearer token
+in **Authorize**. In production the refresh cookie requires HTTPS. Swagger does
+not persist the bearer token across page reloads.
+
+The documented request/response shapes reuse `shared/contracts` Zod schemas.
+Cross-field refinements (such as matching upload MIME type and media type),
+ownership checks, and runtime quotas are still enforced by the API. Private
+preview issuance returns expiring capability URLs for GET/HEAD playback; its
+wildcard streaming transport is omitted from Swagger.
+
 ### Public & Catalog Endpoints
 - **Web App:** [http://localhost:3001](http://localhost:3001) (Catalog with Keyset pagination & Auth modal)
 - **API Catalog (Keyset Cursor):** `GET http://localhost:3000/v1/media?limit=20&cursor=...`
 - **Media Detail (with Album & Artists):** `GET http://localhost:3000/v1/media/:id`
 - **Search:** `GET http://localhost:3000/v1/search?q=query`
+- **KKPhim Latest Movies:** `GET http://localhost:3000/v1/kkphim/movies?page=1`
+- **KKPhim Search:** `GET http://localhost:3000/v1/kkphim/search?q=query&page=1`
+- **KKPhim Details & Episodes:** `GET http://localhost:3000/v1/kkphim/movies/:slug`
 - **Liveness Probe:** `GET http://localhost:3000/health/live` (Process uptime, no DB dependency)
 - **Readiness Probe:** `GET http://localhost:3000/health/ready` (Verifies database pool connectivity; returns 503 if DB is down)
 - **Event Loop Experiment (Dev Only):** `GET http://localhost:3000/test/cpu-block` (Demonstrates single-threaded starvation)
@@ -185,13 +252,17 @@ pnpm check:fix
 pnpm typecheck
 
 # Run unit and integration tests (against real PostgreSQL)
-pnpm test
+pnpm test --concurrency=1 -- --maxWorkers=3
 
 # Build all applications and packages
 pnpm build
 
-# Run acceptance smoke tests
+# Check repository documentation and infrastructure layout
 node --test scripts/acceptance.test.mjs
+
+# Install Chromium and run acceptance tests against the isolated demo stack
+pnpm --filter @streamflow/web exec playwright install chromium
+pnpm --filter @streamflow/web test:e2e
 
 # Seed 10,000 synthetic records for SQL benchmark
 pnpm --filter @streamflow/database db:seed-10k

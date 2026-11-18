@@ -23,17 +23,26 @@ Use this checklist against a clean local stack with legal seeded media. Record t
 
 ## Administrator
 
-- [ ] Direct upload validates type/size, uploads to object storage and leaves a draft.
-- [ ] Studio lists drafts and ready media and filters active/failed transcode jobs.
-- [ ] Admin can edit metadata, publish/unpublish, delete media and trigger/retry transcode.
-- [ ] Job UI distinguishes queued, processing, completed and failed states and shows the last error.
-- [ ] A regular user cannot access admin mutations even when calling the API directly.
+- [ ] Studio lists media and transcode states, offers retry for failed processing, and links to uploads and the review queue.
+- [ ] Reviewers preview the submitted version, approve or reject with a reason, and retry failed publication.
+- [ ] An approval publishes only the verified HLS derivatives. A stale decision returns 409 and loads the current version.
+- [ ] A regular user cannot access the review queue or approve a submission through the API.
+
+## Creator uploads
+
+- [ ] A signed-in creator sees the file size limits and uploads an MP4 and audio directly to the private bucket.
+- [ ] Interrupted verification retries the same upload. Corrupt media shows a processing error and can be explicitly retried.
+- [ ] The owner can play the private preview, see the rejection reason, edit allowed fields, and resubmit.
+- [ ] Another account gets 404 for the submission and cannot issue a preview. Pending, rejected, and deleted titles stay hidden in public and library views.
 
 ## Release checks
 
-- [ ] Signed media URLs expire and do not expose object-store credentials.
+- [ ] Upload URLs and signed media URLs for private preview expire. Preview tokens are scoped to the media version and recorded derivative paths.
+- [ ] The private bucket denies anonymous reads. Public manifests use the approved asset URL without object-store credentials.
+- [ ] Removing a title hides it immediately in the application. Cleanup removes published keys and purges configured CDN caches.
 - [ ] Upload validation rejects unsupported MIME, oversized files and forged completion.
 - [ ] Redis degradation, worker retry/idempotency and database readiness behavior are documented.
-- [ ] `pnpm check`, `pnpm typecheck`, `pnpm test`, `pnpm build` and `node --test scripts/acceptance.test.mjs` have recorded results.
+- [ ] `pnpm check`, `pnpm typecheck`, `pnpm test`, `pnpm build`, `node --test scripts/acceptance.test.mjs` and `pnpm --filter @streamflow/web test:e2e` have recorded results.
+- [ ] A live KKPhim smoke records the upstream slug, episode, HLS playback and embed fallback separately from the CI fixtures.
 
 Deferred until after MVP: recommendations, social/chat, notifications, payment/subscription, live streaming, DRM, native mobile, multi-region and offline/PWA.
