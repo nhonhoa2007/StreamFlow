@@ -14,13 +14,11 @@ export function AdminMediaEditor({
 }) {
   const [title, setTitle] = useState(media.title);
   const [slug, setSlug] = useState(media.slug);
-  const [status, setStatus] = useState(media.status);
   const [durationMs, setDurationMs] = useState(media.durationMs?.toString() ?? "");
   const [albumId, setAlbumId] = useState(media.albumId ?? "");
   useEffect(() => {
     setTitle(media.title);
     setSlug(media.slug);
-    setStatus(media.status);
     setDurationMs(media.durationMs?.toString() ?? "");
     setAlbumId(media.albumId ?? "");
   }, [media]);
@@ -32,7 +30,7 @@ export function AdminMediaEditor({
         onSave({
           title: title.trim(),
           slug: slug.trim(),
-          status,
+          expectedVersion: media.version,
           ...(durationMs ? { durationMs: Number(durationMs) } : {}),
           ...(albumId ? { albumId } : {}),
         });
@@ -64,29 +62,16 @@ export function AdminMediaEditor({
           className="mt-1 h-10 w-full rounded border border-white/10 bg-sf-base px-3 text-sm"
         />
       </label>
-      <div className="grid grid-cols-2 gap-3">
-        <label className="block text-xs text-sf-text-secondary">
-          Duration (ms)
-          <input
-            type="number"
-            min="0"
-            value={durationMs}
-            onChange={(e) => setDurationMs(e.target.value)}
-            className="mt-1 h-10 w-full rounded border border-white/10 bg-sf-base px-3 text-sm"
-          />
-        </label>
-        <label className="block text-xs text-sf-text-secondary">
-          Visibility
-          <select
-            value={status}
-            onChange={(e) => setStatus(e.target.value as typeof status)}
-            className="mt-1 h-10 w-full rounded border border-white/10 bg-sf-base px-3 text-sm"
-          >
-            <option value="DRAFT">Draft</option>
-            <option value="READY">Ready / public</option>
-          </select>
-        </label>
-      </div>
+      <label className="block text-xs text-sf-text-secondary">
+        Duration (ms)
+        <input
+          type="number"
+          min="0"
+          value={durationMs}
+          onChange={(e) => setDurationMs(e.target.value)}
+          className="mt-1 h-10 w-full rounded border border-white/10 bg-sf-base px-3 text-sm"
+        />
+      </label>
       <label className="block text-xs text-sf-text-secondary">
         Album ID (optional)
         <input

@@ -10,15 +10,19 @@ import {
   Req,
   Res,
 } from "@nestjs/common";
+import { ApiCookieAuth, ApiTags } from "@nestjs/swagger";
 import { LoginRequestSchema, RegisterRequestSchema } from "@streamflow/contracts";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { API_CONFIG_TOKEN } from "../constants.js";
+import { ApiAuthenticated, ApiEndpoint } from "../swagger/decorators.js";
+import * as api from "../swagger/schemas.js";
 import { AuthService } from "./auth.service.js";
 import { Public } from "./public.decorator.js";
 
 const COOKIE_NAME = "refresh_token";
 
 @Controller("v1/auth")
+@ApiTags("Authentication")
 export class AuthController {
   constructor(
     @Inject(AuthService)
@@ -46,6 +50,13 @@ export class AuthController {
 
   @Public()
   @Post("register")
+  @ApiEndpoint({
+    summary: "Register an account",
+    response: api.AuthResponseSchema,
+    body: api.RegisterRequestSchema,
+    status: 201,
+    description: "Sets the HttpOnly refresh_token cookie (path /v1/auth).",
+  })
   async register(
     @Body() body: Record<string, unknown>,
     @Res({ passthrough: true }) reply: FastifyReply,
@@ -63,6 +74,13 @@ export class AuthController {
   @Public()
   @Post("login")
   @HttpCode(HttpStatus.OK)
+  @ApiEndpoint({
+    summary: "Log in",
+    response: api.AuthResponseSchema,
+    body: api.LoginRequestSchema,
+    description:
+      "Sets the HttpOnly refresh_token cookie. Copy accessToken into Authorize to call protected APIs.",
+  })
   async login(
     @Body() body: Record<string, unknown>,
     @Res({ passthrough: true }) reply: FastifyReply,
@@ -80,6 +98,13 @@ export class AuthController {
   @Public()
   @Post("refresh")
   @HttpCode(HttpStatus.OK)
+  @ApiEndpoint({
+    summary: "Rotate the refresh token",
+    response: api.AuthResponseSchema,
+    description:
+      "Requires the refresh_token cookie set by login/register. The browser sends it automatically on this origin; JavaScript cannot set this HttpOnly cookie.",
+  })
+  @ApiCookieAuth("refreshCookie")
   async refresh(@Req() req: FastifyRequest, @Res({ passthrough: true }) reply: FastifyReply) {
     const rawToken = req.cookies?.[COOKIE_NAME];
     const { response, rawRefreshToken } = await this.authService.refresh(rawToken);
@@ -90,6 +115,11 @@ export class AuthController {
   @Public()
   @Post("logout")
   @HttpCode(HttpStatus.OK)
+  @ApiEndpoint({
+    summary: "Log out",
+    response: api.StatusOk,
+    description: "Revokes the refresh session when its cookie is present and clears the cookie.",
+  })
   async logout(@Req() req: FastifyRequest, @Res({ passthrough: true }) reply: FastifyReply) {
     const rawToken = req.cookies?.[COOKIE_NAME];
     await this.authService.logout(rawToken);
@@ -98,6 +128,8 @@ export class AuthController {
   }
 
   @Get("me")
+  @ApiEndpoint({ summary: "Get the current user", response: api.UserSummarySchema })
+  @ApiAuthenticated()
   async getMe(@Req() req: FastifyRequest) {
     const user = (req as unknown as { user?: { sub: string } }).user;
     if (!user?.sub) {

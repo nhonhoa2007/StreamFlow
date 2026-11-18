@@ -17,8 +17,8 @@ async function findAvailablePort(): Promise<number> {
   });
 }
 
-export async function startTestRedis(): Promise<TestRedisInstance> {
-  const port = await findAvailablePort();
+export async function startTestRedis(requestedPort?: number): Promise<TestRedisInstance> {
+  const port = requestedPort ?? (await findAvailablePort());
   const redisProcess = spawn("redis-server", [
     "--port",
     String(port),

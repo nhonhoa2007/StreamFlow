@@ -1,9 +1,9 @@
 "use client";
 
 import type { PlaybackManifestResponse } from "@streamflow/contracts";
-import Hls from "hls.js";
 import { Loader2, Settings, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { attachHlsPlayback } from "../lib/hls-playback";
 import { fetchPlaybackManifest } from "../lib/media-api";
 
 export function VideoPlayer({
@@ -22,7 +22,7 @@ export function VideoPlayer({
   const [qualityLevels, setQualityLevels] = useState<{ id: number; label: string }[]>([]);
   const [currentLevel, setCurrentLevel] = useState<number>(-1);
   const [playbackRate, setPlaybackRate] = useState(1);
-  const hlsRef = useRef<Hls | null>(null);
+  const hlsRef = useRef<ReturnType<typeof attachHlsPlayback> | null>(null);
 
   // 1. Fetch Manifest
   useEffect(() => {
@@ -33,7 +33,7 @@ export function VideoPlayer({
     fetchPlaybackManifest(mediaId)
       .then((res) => {
         if (!isMounted) return;
-        if (res.error || !res.data) {
+        if (res.error || res.data?.type !== "VIDEO") {
           setError(res.error || "Failed to load video manifest");
         } else {
           setManifest(res.data);
@@ -50,54 +50,27 @@ export function VideoPlayer({
 
   // 2. Initialize HLS Player
   useEffect(() => {
-    if (!manifest || !videoRef.current) return;
+    if (manifest?.type !== "VIDEO" || !videoRef.current) return;
     const video = videoRef.current;
 
-    if (Hls.isSupported()) {
-      const hls = new Hls({
-        capLevelToPlayerSize: true,
-      });
-      hlsRef.current = hls;
-
-      hls.loadSource(manifest.masterPlaylistUrl);
-      hls.attachMedia(video);
-
-      hls.on(Hls.Events.MANIFEST_PARSED, (_, data) => {
-        const levels = data.levels.map((lvl, idx) => ({
-          id: idx,
-          label: lvl.name || `${lvl.height}p`,
-        }));
-        setQualityLevels(levels);
-      });
-
-      hls.on(Hls.Events.LEVEL_SWITCHED, (_, data) => {
-        setCurrentLevel(data.level);
-      });
-
-      hls.on(Hls.Events.ERROR, (_, err) => {
-        if (err.fatal) {
-          setError(`HLS error: ${err.type}`);
-        }
-      });
-
-      return () => {
-        hls.destroy();
-        hlsRef.current = null;
-      };
-    }
-
-    if (video.canPlayType("application/vnd.apple.mpegurl")) {
-      video.src = manifest.masterPlaylistUrl;
-    } else {
-      setError("HLS playback is not supported on this browser.");
-    }
+    const stream = attachHlsPlayback(video, manifest.masterPlaylistUrl, {
+      onError: () => setError("This video couldn't be played."),
+      onLevels: setQualityLevels,
+      onLevelChange: setCurrentLevel,
+    });
+    hlsRef.current = stream;
+    return () => {
+      stream.dispose();
+      hlsRef.current = null;
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
+    };
   }, [manifest]);
 
   function handleQualityChange(newLevel: number) {
     setCurrentLevel(newLevel);
-    if (hlsRef.current) {
-      hlsRef.current.currentLevel = newLevel;
-    }
+    hlsRef.current?.setQuality(newLevel);
   }
 
   return (

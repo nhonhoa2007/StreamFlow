@@ -1,4 +1,4 @@
-import { Inject, Injectable } from "@nestjs/common";
+import { Inject, Injectable, NotFoundException } from "@nestjs/common";
 import type {
   ContinueWatchingResponse,
   FavoriteListResponse,
@@ -22,7 +22,13 @@ export class LibraryService {
   ) {}
 
   async addFavorite(userId: string, mediaId: string) {
-    await addFavorite(this.databaseHandle.db, userId, mediaId);
+    try {
+      await addFavorite(this.databaseHandle.db, userId, mediaId);
+    } catch (error) {
+      if (error instanceof Error && error.message === "MEDIA_NOT_FOUND")
+        throw new NotFoundException("Media item not found");
+      throw error;
+    }
     return { status: "ok", favorited: true };
   }
 

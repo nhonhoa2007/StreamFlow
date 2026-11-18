@@ -50,6 +50,20 @@
       "when": 1794010000000,
       "tag": "0006_automatic_media_classification",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1794010000001,
+      "tag": "0007_user_media_moderation",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1794010000002,
+      "tag": "0008_upload_quota_reservations",
+      "breakpoints": true
     }
   ]
 }

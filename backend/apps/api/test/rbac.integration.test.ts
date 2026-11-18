@@ -5,6 +5,7 @@ import { type TestDatabaseInstance, startTestDatabase } from "@streamflow/databa
 import jwt from "jsonwebtoken";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.module.js";
+import { createTestBearer } from "./bearer-test-helper.js";
 
 describe("RBAC & Guards Integration Tests", () => {
   let testDb: TestDatabaseInstance;
@@ -116,8 +117,8 @@ describe("RBAC & Guards Integration Tests", () => {
 
   describe("RolesGuard on Protected Routes", () => {
     it("rejects non-admin user with 403 Forbidden on @Roles('ADMIN') route", async () => {
-      const userToken = createTestToken({
-        sub: "user-uuid",
+      const userToken = await createTestBearer(dbHandle.db, jwtSecret, {
+        sub: "11111111-1111-4111-8111-111111111111",
         email: "regular@example.com",
         role: "USER",
       });
@@ -136,8 +137,8 @@ describe("RBAC & Guards Integration Tests", () => {
     });
 
     it("allows admin user with 200 OK on @Roles('ADMIN') route", async () => {
-      const adminToken = createTestToken({
-        sub: "admin-uuid",
+      const adminToken = await createTestBearer(dbHandle.db, jwtSecret, {
+        sub: "22222222-2222-4222-8222-222222222222",
         email: "superadmin@example.com",
         role: "ADMIN",
       });

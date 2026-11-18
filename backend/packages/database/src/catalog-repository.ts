@@ -21,6 +21,8 @@ import {
   sql,
 } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
+import { playableAssetExists } from "./media-availability.js";
+import { publicMediaPredicate } from "./media-visibility.js";
 import { albumsTable, artistsTable, mediaArtistsTable, mediaTable } from "./schema.js";
 
 export interface CursorPayload {
@@ -86,6 +88,18 @@ function addClassificationCondition(conditions: SQL[], classification?: string):
   conditions.push(sql`${mediaTable.classificationLabels} @> ARRAY[${classification}]::text[]`);
 }
 
+export async function getPublicPlayableMediaIds(
+  db: PostgresJsDatabase<Record<string, unknown>>,
+  ids: string[],
+): Promise<string[]> {
+  if (!ids.length) return [];
+  const rows = await db.execute<{ id: string }>(sql`
+    select ${mediaTable.id} as id from ${mediaTable}
+    where ${inArray(mediaTable.id, ids)} and ${publicMediaPredicate()} and ${playableAssetExists()}
+  `);
+  return rows.map(({ id }) => id);
+}
+
 function toMediaPage(
   rows: (MediaItem & { publishedAt: string })[],
   limit: number,
@@ -110,7 +124,7 @@ export async function listMediaKeyset(
   db: PostgresJsDatabase<Record<string, unknown>>,
   query: CursorPaginationQuery,
 ): Promise<PaginatedMediaResponse> {
-  const conditions = [eq(mediaTable.status, "READY")];
+  const conditions = [publicMediaPredicate(), playableAssetExists()];
   if (query.type) conditions.push(eq(mediaTable.type, query.type));
   addClassificationCondition(conditions, query.classification);
   if (query.minDurationMs !== undefined)
@@ -149,7 +163,7 @@ export async function getMediaDetail(
 ): Promise<MediaDetail | null> {
   const conditions = [eq(mediaTable.id, id)];
   if (!includeDraft) {
-    conditions.push(eq(mediaTable.status, "READY"));
+    conditions.push(publicMediaPredicate(), playableAssetExists());
   }
 
   const [media] = await db
@@ -224,7 +238,7 @@ export async function searchMedia(
 
   const matchedMediaIds = artistMatches.map((m) => m.mediaId);
 
-  const filterConditions = [eq(mediaTable.status, "READY")];
+  const filterConditions = [publicMediaPredicate(), playableAssetExists()];
   if (query.type) {
     filterConditions.push(eq(mediaTable.type, query.type));
   }

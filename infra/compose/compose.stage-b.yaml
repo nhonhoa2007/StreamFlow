@@ -31,11 +31,13 @@ services:
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
       REDIS_URL: redis://redis:6379
       CACHE_TTL_SECONDS: 60
+      STORAGE_PUBLIC_ENDPOINT: ${STORAGE_PUBLIC_ENDPOINT:-http://127.0.0.1:9000}
       STORAGE_PROVIDER: minio
       STORAGE_ENDPOINT: http://minio:9000
       STORAGE_ACCESS_KEY_ID: ${STORAGE_ACCESS_KEY_ID:?STORAGE_ACCESS_KEY_ID must be set}
       STORAGE_SECRET_ACCESS_KEY: ${STORAGE_SECRET_ACCESS_KEY:?STORAGE_SECRET_ACCESS_KEY must be set}
       STORAGE_BUCKET_NAME: streamflow-media-dev
+      STORAGE_PRIVATE_BUCKET_NAME: streamflow-media-dev-private
     healthcheck:
       test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:3000/health/live || exit 1"]
       interval: 5s
@@ -64,11 +66,13 @@ services:
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
       REDIS_URL: redis://redis:6379
       CACHE_TTL_SECONDS: 60
+      STORAGE_PUBLIC_ENDPOINT: ${STORAGE_PUBLIC_ENDPOINT:-http://127.0.0.1:9000}
       STORAGE_PROVIDER: minio
       STORAGE_ENDPOINT: http://minio:9000
       STORAGE_ACCESS_KEY_ID: ${STORAGE_ACCESS_KEY_ID:?STORAGE_ACCESS_KEY_ID must be set}
       STORAGE_SECRET_ACCESS_KEY: ${STORAGE_SECRET_ACCESS_KEY:?STORAGE_SECRET_ACCESS_KEY must be set}
       STORAGE_BUCKET_NAME: streamflow-media-dev
+      STORAGE_PRIVATE_BUCKET_NAME: streamflow-media-dev-private
     healthcheck:
       test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:3000/health/live || exit 1"]
       interval: 5s
@@ -94,11 +98,12 @@ services:
       NODE_ENV: production
       DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@postgres:5432/streamflow
       REDIS_URL: redis://redis:6379
-      TRANSCODE_QUEUE_NAME: media-transcode-queue
+      MEDIA_TASK_QUEUE_NAME: media-task-queue
       TRANSCODE_CONCURRENCY: 2
       STORAGE_PROVIDER: minio
       STORAGE_ENDPOINT: http://minio:9000
       STORAGE_BUCKET_NAME: streamflow-media-dev
+      STORAGE_PRIVATE_BUCKET_NAME: streamflow-media-dev-private
       STORAGE_ACCESS_KEY_ID: ${STORAGE_ACCESS_KEY_ID:?STORAGE_ACCESS_KEY_ID must be set}
       STORAGE_SECRET_ACCESS_KEY: ${STORAGE_SECRET_ACCESS_KEY:?STORAGE_SECRET_ACCESS_KEY must be set}
     depends_on:
@@ -143,16 +148,21 @@ services:
     restart: unless-stopped
 
   minio:
-    image: quay.io/minio/minio:RELEASE.2024-11-07T00-52-20Z
+    image: streamflow-demo-storage
+    build:
+      context: ../docker
+      dockerfile: demo-storage.Dockerfile
     container_name: streamflow-minio
-    command: server /data --console-address ":9001"
+    command: ["minio", "server", "/data", "--console-address", ":9001"]
+    ports: ["127.0.0.1:9000:9000"]
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?MINIO_ROOT_USER must be set}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD must be set}
+      MINIO_API_CORS_ALLOW_ORIGIN: ${MINIO_API_CORS_ALLOW_ORIGIN:-http://localhost:3001,http://127.0.0.1:3001}
     volumes:
       - streamflow_stage_b_minio_data:/data
     healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
+      test: ["CMD", "/bin/sh", "-ec", 'mc alias set health http://127.0.0.1:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" && mc ready health']
       interval: 5s
       timeout: 2s
       retries: 5
@@ -161,17 +171,24 @@ services:
     restart: unless-stopped
 
   createbuckets:
-    image: quay.io/minio/mc:latest
+    image: streamflow-demo-storage
+    pull_policy: never
     container_name: streamflow-stage-b-minio-init
     depends_on:
       minio:
         condition: service_healthy
-    entrypoint: >
-      /bin/sh -c "
-      /usr/bin/mc alias set local http://minio:9000 ${MINIO_ROOT_USER:?MINIO_ROOT_USER must be set} ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD must be set};
-      /usr/bin/mc mb local/streamflow-media-dev --ignore-existing;
-      exit 0;
-      "
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?MINIO_ROOT_USER must be set}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD must be set}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        mc alias set local http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"
+        mc mb local/streamflow-media-dev --ignore-existing
+        mc anonymous set none local/streamflow-media-dev
+        mc anonymous set download local/streamflow-media-dev/published
+        mc mb local/streamflow-media-dev-private --ignore-existing
+        mc anonymous set none local/streamflow-media-dev-private
     networks:
       - streamflow-net
 

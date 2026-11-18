@@ -6,11 +6,16 @@ import {
   mediaTable,
   runMigrations,
 } from "@streamflow/database";
-import { type TestDatabaseInstance, startTestDatabase } from "@streamflow/database/test-helper";
-import jwt from "jsonwebtoken";
+import {
+  type TestDatabaseInstance,
+  publishMediaFixture,
+  startTestDatabase,
+} from "@streamflow/database/test-helper";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { buildApp } from "../src/app.module.js";
 import { type TestRedisInstance, startTestRedis } from "./redis-test-helper.js";
+
+import { createTestBearer } from "./bearer-test-helper.js";
 
 describe("Redis Cache-Aside & Invalidation Integration Tests", () => {
   let testDb: TestDatabaseInstance;
@@ -41,11 +46,11 @@ describe("Redis Cache-Aside & Invalidation Integration Tests", () => {
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
 
-    adminToken = jwt.sign(
-      { sub: "22222222-2222-2222-2222-222222222222", email: "admin@test.com", role: "ADMIN" },
-      jwtSecret,
-      { expiresIn: "1h" },
-    );
+    adminToken = await createTestBearer(dbHandle.db, jwtSecret, {
+      sub: "22222222-2222-2222-2222-222222222222",
+      email: "admin@test.com",
+      role: "ADMIN",
+    });
 
     // Create a sample media item
     const [media] = await dbHandle.db
@@ -55,11 +60,15 @@ describe("Redis Cache-Aside & Invalidation Integration Tests", () => {
         title: "Cached Original Title",
         slug: "cached-original-slug",
         status: "READY",
+        processingStatus: "READY",
         durationMs: 360000,
         publishedAt: new Date(),
+        moderationStatus: "APPROVED",
+        publicationStatus: "PUBLISHED",
       })
       .returning();
     sampleMediaId = media.id;
+    await publishMediaFixture(dbHandle.db, media.id);
   }, 25000);
 
   afterAll(async () => {
@@ -78,7 +87,7 @@ describe("Redis Cache-Aside & Invalidation Integration Tests", () => {
   });
 
   describe("Cache-Aside Hit vs. Miss & Active Invalidation", () => {
-    it("first request misses cache and populates it; second request hits cache without DB query", async () => {
+    it("reuses cached metadata while checking current public visibility", async () => {
       // 1. First request -> Misses cache, reads DB
       const res1 = await app.inject({
         method: "GET",
@@ -91,7 +100,7 @@ describe("Redis Cache-Aside & Invalidation Integration Tests", () => {
       // 2. Spy on database client query
       const dbSpy = vi.spyOn(dbHandle.db, "select");
 
-      // 3. Second request -> Must be served from Redis cache (0 DB calls!)
+      // The second request reuses Redis metadata and performs only the visibility check.
       const res2 = await app.inject({
         method: "GET",
         url: `/v1/media/${sampleMediaId}`,
@@ -100,13 +109,12 @@ describe("Redis Cache-Aside & Invalidation Integration Tests", () => {
       const body2 = JSON.parse(res2.body);
       expect(body2.title).toBe("Cached Original Title");
 
-      // Database select should NOT be called on cache hit!
+      // The metadata loader uses select; the visibility check uses a separate query.
       expect(dbSpy).not.toHaveBeenCalled();
       dbSpy.mockRestore();
     });
 
-    it("admin updates media title -> invalidates cache -> next request returns fresh data", async () => {
-      // 1. Admin updates title
+    it("prevents editing public metadata after approval", async () => {
       const patchRes = await app.inject({
         method: "PATCH",
         url: `/v1/admin/media/${sampleMediaId}`,
@@ -114,19 +122,20 @@ describe("Redis Cache-Aside & Invalidation Integration Tests", () => {
           authorization: `Bearer ${adminToken}`,
         },
         payload: {
+          expectedVersion: 1,
           title: "Fresh Updated Title",
         },
       });
-      expect(patchRes.statusCode).toBe(200);
+      expect(patchRes.statusCode).toBe(409);
 
-      // 2. Query detail immediately -> must return updated title (NO stale read!)
+      // The public item remains unchanged after its review decision.
       const getRes = await app.inject({
         method: "GET",
         url: `/v1/media/${sampleMediaId}`,
       });
       expect(getRes.statusCode).toBe(200);
       const body = JSON.parse(getRes.body);
-      expect(body.title).toBe("Fresh Updated Title");
+      expect(body.title).toBe("Cached Original Title");
     });
   });
 
@@ -165,11 +174,30 @@ describe("Redis Cache-Aside & Invalidation Integration Tests", () => {
         expect(detailRes.statusCode).toBe(200);
         const detailBody = JSON.parse(detailRes.body);
         expect(detailBody.id).toBe(sampleMediaId);
-        expect(detailBody.title).toBe("Fresh Updated Title");
+        expect(detailBody.title).toBe("Cached Original Title");
       } finally {
         await failOpenApp.close();
       }
     });
+  });
+
+  it("hides tombstoned media from warm detail and catalog caches before invalidation", async () => {
+    const [media] = await dbHandle.db
+      .insert(mediaTable)
+      .values({ title: "Warm cache tombstone", slug: "warm-cache-tombstone", type: "VIDEO" })
+      .returning({ id: mediaTable.id });
+    await publishMediaFixture(dbHandle.db, media.id);
+    const detailUrl = `/v1/media/${media.id}`;
+    const catalogUrl = "/v1/media?limit=50";
+    expect((await app.inject({ method: "GET", url: detailUrl })).statusCode).toBe(200);
+    const listed = await app.inject({ method: "GET", url: catalogUrl });
+    expect(listed.json().items).toContainEqual(expect.objectContaining({ id: media.id }));
+
+    await dbHandle.client`UPDATE media SET deleted_at = now(), status = 'DRAFT', publication_status = 'REMOVING'
+      WHERE id = ${media.id}::uuid`;
+    expect((await app.inject({ method: "GET", url: detailUrl })).statusCode).toBe(404);
+    const hidden = await app.inject({ method: "GET", url: catalogUrl });
+    expect(hidden.json().items).not.toContainEqual(expect.objectContaining({ id: media.id }));
   });
 
   describe("Cache Stampede Defense", () => {
@@ -182,12 +210,16 @@ describe("Redis Cache-Aside & Invalidation Integration Tests", () => {
           title: "Viral Hot Video",
           slug: "viral-hot-video",
           status: "READY",
+          processingStatus: "READY",
+          moderationStatus: "APPROVED",
+          publicationStatus: "PUBLISHED",
           durationMs: 720000,
           publishedAt: new Date(),
         })
         .returning();
 
       // Spy on database select builder
+      await publishMediaFixture(dbHandle.db, hotMedia.id);
       const dbSelectSpy = vi.spyOn(dbHandle.db, "select");
 
       // Launch 100 simultaneous requests on an uncached key!

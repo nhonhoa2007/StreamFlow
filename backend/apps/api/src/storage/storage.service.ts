@@ -1,29 +1,34 @@
-import crypto from "node:crypto";
-import { HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
-import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { S3Client } from "@aws-sdk/client-s3";
 import { Inject, Injectable } from "@nestjs/common";
+import { LOCAL_PRIVATE_MEDIA_BUCKET, LOCAL_PUBLIC_MEDIA_BUCKET } from "@streamflow/config";
+import {
+  type ObjectMetadata,
+  type ObjectReadResult,
+  createObjectStore,
+  createSourceObjectKey,
+} from "@streamflow/storage";
 import { API_CONFIG_TOKEN } from "../constants.js";
 
 export interface StorageConfig {
   NODE_ENV?: "development" | "production" | "test";
   STORAGE_PROVIDER?: "minio" | "cloudflare_r2";
   STORAGE_ENDPOINT?: string;
+  STORAGE_PUBLIC_ENDPOINT?: string;
   STORAGE_BUCKET_NAME?: string;
+  STORAGE_PRIVATE_BUCKET_NAME?: string;
   STORAGE_ACCESS_KEY_ID?: string;
   STORAGE_SECRET_ACCESS_KEY?: string;
   STORAGE_PUBLIC_URL?: string;
 }
 
-export interface VerifiedObjectMetadata {
-  exists: boolean;
-  sizeBytes?: number;
-  mimeType?: string;
-  checksum?: string;
-}
+export type VerifiedObjectMetadata =
+  | { exists: false }
+  | { exists: true; sizeBytes: number; mimeType: string; etag: string };
 
 @Injectable()
 export class StorageService {
   private readonly s3Client: S3Client;
+  private readonly objectStore: ReturnType<typeof createObjectStore>;
   private readonly bucketName: string;
 
   constructor(
@@ -31,7 +36,7 @@ export class StorageService {
     private readonly config: StorageConfig,
   ) {
     const endpoint = this.config.STORAGE_ENDPOINT || "http://127.0.0.1:9000";
-    this.bucketName = this.config.STORAGE_BUCKET_NAME || "streamflow-media-dev";
+    this.bucketName = this.config.STORAGE_PRIVATE_BUCKET_NAME || LOCAL_PRIVATE_MEDIA_BUCKET;
 
     const accessKeyId = this.config.STORAGE_ACCESS_KEY_ID;
     const secretAccessKey = this.config.STORAGE_SECRET_ACCESS_KEY;
@@ -42,16 +47,41 @@ export class StorageService {
 
     // MinIO requires forcePathStyle: true; Cloudflare R2 works with both
     const isMinIO = (this.config.STORAGE_PROVIDER ?? "minio") === "minio";
+    const credentials = {
+      accessKeyId: accessKeyId || "minioadmin",
+      secretAccessKey: secretAccessKey || "minioadmin",
+    };
 
     this.s3Client = new S3Client({
       endpoint,
       region: "auto",
-      credentials: {
-        accessKeyId: accessKeyId || "minioadmin",
-        secretAccessKey: secretAccessKey || "minioadmin",
-      },
+      // The browser supplies the body after signing. Avoid signing a checksum of an empty body.
+      requestChecksumCalculation: "WHEN_REQUIRED",
+      credentials,
       forcePathStyle: isMinIO,
     });
+    const settings = {
+      provider: this.config.STORAGE_PROVIDER,
+      endpoint,
+      privateBucket: this.bucketName,
+      publicBucket: this.config.STORAGE_BUCKET_NAME || LOCAL_PUBLIC_MEDIA_BUCKET,
+      publicUrl: this.config.STORAGE_PUBLIC_URL,
+      ...credentials,
+    };
+    const uploadSigningClient = this.config.STORAGE_PUBLIC_ENDPOINT
+      ? new S3Client({
+          endpoint: this.config.STORAGE_PUBLIC_ENDPOINT,
+          region: "auto",
+          credentials,
+          forcePathStyle: isMinIO,
+          requestChecksumCalculation: "WHEN_REQUIRED",
+        })
+      : undefined;
+    this.objectStore = createObjectStore(settings, this.s3Client, uploadSigningClient);
+  }
+
+  getPrivateBucketName(): string {
+    return this.bucketName;
   }
 
   assertValidObjectKey(objectKey: string): void {
@@ -69,28 +99,22 @@ export class StorageService {
   }
 
   generateObjectKey(mediaId: string, filename: string): string {
-    const sanitizedFilename = filename.replace(/[^a-zA-Z0-9._-]/g, "_");
-    const salt = crypto.randomBytes(16).toString("hex");
-    return `raw/${mediaId}/${salt}/${sanitizedFilename}`;
+    return createSourceObjectKey(mediaId, filename);
   }
 
   async generatePresignedUploadUrl(
     objectKey: string,
     mimeType: string,
     expiresInSeconds = 900,
+    sizeBytes?: number,
   ): Promise<{ presignedUrl: string; expiresAt: string }> {
     this.assertValidObjectKey(objectKey);
-    const command = new PutObjectCommand({
-      Bucket: this.bucketName,
-      Key: objectKey,
-      ContentType: mimeType,
+    const { url: presignedUrl, expiresAt } = await this.objectStore.presignUpload({
+      key: objectKey,
+      contentType: mimeType,
+      sizeBytes,
+      expiresInSeconds,
     });
-
-    const presignedUrl = await getSignedUrl(this.s3Client, command, {
-      expiresIn: expiresInSeconds,
-    });
-
-    const expiresAt = new Date(Date.now() + expiresInSeconds * 1000).toISOString();
 
     return {
       presignedUrl,
@@ -100,31 +124,26 @@ export class StorageService {
 
   async verifyObjectExists(objectKey: string): Promise<VerifiedObjectMetadata> {
     this.assertValidObjectKey(objectKey);
-    try {
-      const command = new HeadObjectCommand({
-        Bucket: this.bucketName,
-        Key: objectKey,
-      });
+    const res = await this.objectStore.head("PRIVATE", objectKey);
+    if (!res) return { exists: false };
 
-      const res = await this.s3Client.send(command);
+    return {
+      exists: true,
+      sizeBytes: res.sizeBytes,
+      mimeType: res.contentType,
+      etag: res.etag,
+    };
+  }
 
-      return {
-        exists: true,
-        sizeBytes: res.ContentLength,
-        mimeType: res.ContentType,
-        checksum: res.ETag ? res.ETag.replace(/"/g, "") : undefined,
-      };
-    } catch (err: unknown) {
-      const errorName = (err as { name?: string })?.name;
-      const httpCode = (err as { $metadata?: { httpStatusCode?: number } })?.$metadata
-        ?.httpStatusCode;
+  readDerivative(
+    scope: "PRIVATE" | "PUBLIC",
+    key: string,
+    range?: string,
+  ): Promise<ObjectReadResult> {
+    return this.objectStore.readDerivative({ scope, key, range });
+  }
 
-      if (errorName === "NotFound" || errorName === "NoSuchKey" || httpCode === 404) {
-        return { exists: false };
-      }
-
-      // Any unexpected S3 error is logged and returns false
-      return { exists: false };
-    }
+  headDerivative(scope: "PRIVATE" | "PUBLIC", key: string): Promise<ObjectMetadata | null> {
+    return this.objectStore.head(scope, key);
   }
 }

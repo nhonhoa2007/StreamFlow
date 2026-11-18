@@ -11,13 +11,17 @@ import {
   Put,
   Req,
 } from "@nestjs/common";
+import { ApiTags } from "@nestjs/swagger";
 import { UpdateProgressSchema } from "@streamflow/contracts";
 import type { FastifyRequest } from "fastify";
 import type { RequestUser } from "../auth/auth.guard.js";
 import { Public } from "../auth/public.decorator.js";
+import { ApiAuthenticated, ApiEndpoint } from "../swagger/decorators.js";
+import * as api from "../swagger/schemas.js";
 import { PlaybackService } from "./playback.service.js";
 
 @Controller()
+@ApiTags("Playback")
 export class PlaybackController {
   constructor(
     @Inject(PlaybackService)
@@ -33,6 +37,12 @@ export class PlaybackController {
   }
 
   @Post("v1/playback/:id/start")
+  @ApiEndpoint({
+    summary: "Start playback",
+    response: api.StartPlaybackResponseSchema,
+    status: 201,
+  })
+  @ApiAuthenticated()
   async start(@Param("id") mediaId: string, @Req() req: FastifyRequest) {
     const userId = this.getUserId(req);
     return this.playbackService.start(userId, mediaId);
@@ -40,6 +50,12 @@ export class PlaybackController {
 
   @Put("v1/playback/sessions/:id/progress")
   @HttpCode(HttpStatus.OK)
+  @ApiEndpoint({
+    summary: "Update playback progress",
+    response: api.ProgressResponseSchema,
+    body: api.UpdateProgressSchema,
+  })
+  @ApiAuthenticated()
   async updateProgress(
     @Param("id") sessionId: string,
     @Body() body: Record<string, unknown>,
@@ -55,12 +71,17 @@ export class PlaybackController {
 
   @Public()
   @Get("v1/playback/:id/manifest")
+  @ApiEndpoint({
+    summary: "Get public playback sources",
+    response: api.PlaybackManifestResponseSchema,
+  })
   async getManifest(@Param("id") mediaId: string) {
     return this.playbackService.getManifest(mediaId);
   }
 
   @Public()
   @Get("v1/playback/:id/thumbnail")
+  @ApiEndpoint({ summary: "Get the public thumbnail URL", response: api.Thumbnail })
   async getThumbnail(@Param("id") mediaId: string) {
     return this.playbackService.getThumbnail(mediaId);
   }

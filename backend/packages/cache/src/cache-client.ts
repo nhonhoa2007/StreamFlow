@@ -16,6 +16,20 @@ export interface CacheHandle {
   close: () => Promise<void>;
 }
 
+export function mediaDetailCacheKey(mediaId: string): string {
+  return `media:detail:v3:${mediaId}`;
+}
+
+export async function invalidatePublicMediaCache(
+  cache: Pick<CacheHandle, "del" | "deleteByPattern">,
+  mediaId: string,
+): Promise<void> {
+  await Promise.all([
+    cache.del(mediaDetailCacheKey(mediaId)),
+    cache.deleteByPattern("media:catalog:*"),
+  ]);
+}
+
 export function createCacheClient(redisUrl: string): CacheHandle {
   const singleflight = new Singleflight();
 

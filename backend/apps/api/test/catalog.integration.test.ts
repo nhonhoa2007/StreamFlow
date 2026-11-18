@@ -9,7 +9,11 @@ import {
   mediaTable,
   runMigrations,
 } from "@streamflow/database";
-import { type TestDatabaseInstance, startTestDatabase } from "@streamflow/database/test-helper";
+import {
+  type TestDatabaseInstance,
+  publishMediaFixture,
+  startTestDatabase,
+} from "@streamflow/database/test-helper";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.module.js";
 
@@ -74,6 +78,9 @@ describe("Catalog Keyset Pagination, Detail & Search Integration Tests", () => {
           title: `Track Number ${i.toString().padStart(2, "0")}`,
           slug: `track-${i.toString().padStart(2, "0")}`,
           status: "READY",
+          processingStatus: "READY",
+          moderationStatus: "APPROVED",
+          publicationStatus: "PUBLISHED",
           durationMs: 180000 + i * 1000,
           classificationLabels:
             i % 2 === 0
@@ -84,6 +91,7 @@ describe("Catalog Keyset Pagination, Detail & Search Integration Tests", () => {
         })
         .returning();
 
+      await publishMediaFixture(dbHandle.db, m.id);
       if (i === 1) {
         sampleMediaId = m.id;
         await dbHandle.db.insert(mediaArtistsTable).values({
@@ -120,6 +128,25 @@ describe("Catalog Keyset Pagination, Detail & Search Integration Tests", () => {
   });
 
   describe("Keyset Cursor Pagination (GET /v1/media)", () => {
+    it("excludes READY media without an asset from catalog, search, and detail", async () => {
+      const [missing] = await dbHandle.db
+        .insert(mediaTable)
+        .values({
+          type: "VIDEO",
+          title: "No Playback Asset",
+          slug: "missing-playback-asset",
+          status: "READY",
+        })
+        .returning();
+      const catalog = await app.inject({ method: "GET", url: "/v1/media?limit=1" });
+      expect(catalog.json().items).toHaveLength(1);
+      expect(catalog.json().items[0].id).not.toBe(missing.id);
+      const search = await app.inject({ method: "GET", url: "/v1/search?q=No%20Playback%20Asset" });
+      expect(search.json().items).toEqual([]);
+      const detail = await app.inject({ method: "GET", url: `/v1/media/${missing.id}` });
+      expect(detail.statusCode).toBe(404);
+    });
+
     it("pages through 25 items with limit=10 without duplicates or skipped items", async () => {
       // Page 1
       const res1 = await app.inject({
@@ -258,6 +285,7 @@ describe("Catalog Keyset Pagination, Detail & Search Integration Tests", () => {
           INSERT INTO media (id, type, title, slug, status, created_at)
           VALUES (${id}::uuid, 'VIDEO', ${`Microsecond batch ${index}`}, ${`microsecond-${index}`}, 'READY', ${"2026-11-06 10:00:00.123456+00"}::timestamptz)
         `;
+        await publishMediaFixture(dbHandle.db, id);
       }
       const first = await app.inject({ method: "GET", url: "/v1/search?q=Microsecond&limit=2" });
       expect(first.statusCode).toBe(200);

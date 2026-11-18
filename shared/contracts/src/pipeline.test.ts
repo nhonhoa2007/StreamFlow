@@ -75,5 +75,18 @@ describe("Pipeline & Playback Manifest Contracts", () => {
 
       expect(PlaybackManifestResponseSchema.parse(manifest)).toEqual(manifest);
     });
+
+    it("validates audio playback without inventing video rendition metadata", () => {
+      const manifest = {
+        mediaId: "22222222-2222-2222-2222-222222222222",
+        type: "AUDIO" as const,
+        title: "Test Track",
+        masterPlaylistUrl: "http://127.0.0.1:9000/stream-flow/audio/master.m3u8",
+      };
+      expect(PlaybackManifestResponseSchema.parse(manifest)).toEqual(manifest);
+      expect(
+        PlaybackManifestResponseSchema.safeParse({ ...manifest, renditions: [] }).success,
+      ).toBe(false);
+    });
   });
 });

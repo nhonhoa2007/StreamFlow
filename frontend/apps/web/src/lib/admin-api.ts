@@ -80,35 +80,17 @@ export function updateAdminMedia(
 export function deleteAdminMedia(
   token: string,
   id: string,
+  expectedVersion: number,
   baseUrl?: string,
 ): Promise<AdminResult<{ status: string }>> {
   return request(
     token,
     `/v1/admin/media/${encodeURIComponent(id)}`,
-    { method: "DELETE" },
+    { method: "DELETE", body: JSON.stringify({ expectedVersion }) },
     {
       safeParse: (value) => ({
         success: Boolean(value && typeof value === "object"),
         data: value as { status: string },
-      }),
-    },
-    baseUrl,
-  );
-}
-
-export function triggerAdminTranscode(
-  token: string,
-  id: string,
-  baseUrl?: string,
-): Promise<AdminResult<{ jobId: string; status: string }>> {
-  return request(
-    token,
-    `/v1/admin/media/${encodeURIComponent(id)}/transcode`,
-    { method: "POST" },
-    {
-      safeParse: (value) => ({
-        success: Boolean(value && typeof value === "object" && "jobId" in value),
-        data: value as { jobId: string; status: string },
       }),
     },
     baseUrl,

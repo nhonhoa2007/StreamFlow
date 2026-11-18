@@ -2,6 +2,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 
+export const LOCAL_PUBLIC_MEDIA_BUCKET = "streamflow-media-dev";
+export const LOCAL_PRIVATE_MEDIA_BUCKET = "streamflow-media-dev-private";
+
 function tryLoadEnv(): void {
   if (typeof process.loadEnvFile === "function") {
     const candidates = [
@@ -20,6 +23,15 @@ function tryLoadEnv(): void {
       }
     }
   }
+}
+
+function positiveInteger(fallback: number) {
+  return z
+    .preprocess(
+      (value) => (value === undefined || value === "" ? fallback : Number(value)),
+      z.number().int().positive(),
+    )
+    .default(fallback);
 }
 
 const commonEnvShape = {
@@ -52,6 +64,7 @@ const commonEnvShape = {
       return val;
     }, z.number().int().positive())
     .default(60),
+  MEDIA_TASK_QUEUE_NAME: z.string().default("media-task-queue"),
   TRANSCODE_QUEUE_NAME: z.string().default("media-transcode-queue"),
   TRANSCODE_CONCURRENCY: z
     .preprocess((val) => {
@@ -63,16 +76,19 @@ const commonEnvShape = {
       return val;
     }, z.number().int().positive())
     .default(2),
-  TRANSCODE_MAX_ATTEMPTS: z
-    .preprocess((val) => {
-      if (val === undefined || val === null || val === "") return 3;
-      if (typeof val === "string") {
-        const n = Number(val);
-        return Number.isInteger(n) ? n : val;
-      }
-      return val;
-    }, z.number().int().positive())
-    .default(3),
+  TRANSCODE_MAX_ATTEMPTS: positiveInteger(3),
+  UPLOAD_MAX_VIDEO_BYTES: positiveInteger(1_073_741_824),
+  UPLOAD_MAX_AUDIO_BYTES: positiveInteger(104_857_600),
+  UPLOAD_MAX_ACTIVE_PER_USER: positiveInteger(3),
+  UPLOAD_MAX_DAILY_BYTES: positiveInteger(2_147_483_648),
+  UPLOAD_MAX_VIDEO_DURATION_SECONDS: positiveInteger(7_200),
+  UPLOAD_MAX_AUDIO_DURATION_SECONDS: positiveInteger(1_800),
+  PRIVATE_PREVIEW_TTL_SECONDS: z
+    .preprocess(
+      (value) => (value === undefined || value === "" ? 900 : Number(value)),
+      z.number().int().min(60).max(900),
+    )
+    .default(900),
   KAFKA_BROKERS: z.string().default("127.0.0.1:9092"),
   KAFKA_PLAYBACK_TOPIC: z.string().default("media-playback-events"),
   KAFKA_CONSUMER_GROUP: z.string().default("streamflow-analytics-group"),
@@ -81,6 +97,10 @@ const commonEnvShape = {
   STORAGE_PROVIDER: z.enum(["minio", "cloudflare_r2"]).optional(),
   STORAGE_ENDPOINT: z.string().url().optional(),
   STORAGE_BUCKET_NAME: z.string().optional(),
+  STORAGE_PRIVATE_BUCKET_NAME: z.string().min(1).optional(),
+  STORAGE_PUBLIC_ENDPOINT: z.string().url().optional(),
+  CLOUDFLARE_ZONE_ID: z.string().min(1).optional(),
+  CLOUDFLARE_API_TOKEN: z.string().min(1).optional(),
   STORAGE_ACCESS_KEY_ID: z.string().optional(),
   STORAGE_SECRET_ACCESS_KEY: z.string().optional(),
   STORAGE_PUBLIC_URL: z.string().url().optional(),
@@ -98,14 +118,18 @@ type StorageEnvironment = {
   STORAGE_PROVIDER?: string;
   STORAGE_ENDPOINT?: string;
   STORAGE_BUCKET_NAME?: string;
+  STORAGE_PRIVATE_BUCKET_NAME?: string;
+  STORAGE_PUBLIC_URL?: string;
+  CLOUDFLARE_ZONE_ID?: string;
+  CLOUDFLARE_API_TOKEN?: string;
   STORAGE_ACCESS_KEY_ID?: string;
   STORAGE_SECRET_ACCESS_KEY?: string;
 };
 
-function validateProductionEnvironment(
+function validateEnvironment(
   env: StorageEnvironment,
   ctx: z.RefinementCtx,
-  options: { requireStorage: boolean; requireJwt: boolean },
+  options: { requireStorage: boolean; requireJwt: boolean; requireCdnPurge?: boolean },
 ): void {
   if (
     options.requireJwt &&
@@ -119,6 +143,47 @@ function validateProductionEnvironment(
     });
   }
 
+  if (Boolean(env.CLOUDFLARE_ZONE_ID) !== Boolean(env.CLOUDFLARE_API_TOKEN)) {
+    ctx.addIssue({
+      code: "custom",
+      path: [env.CLOUDFLARE_ZONE_ID ? "CLOUDFLARE_API_TOKEN" : "CLOUDFLARE_ZONE_ID"],
+      message: "Cloudflare zone ID and cache purge token must be configured together",
+    });
+  }
+  if (
+    env.STORAGE_PRIVATE_BUCKET_NAME &&
+    env.STORAGE_PRIVATE_BUCKET_NAME === (env.STORAGE_BUCKET_NAME ?? LOCAL_PUBLIC_MEDIA_BUCKET)
+  ) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["STORAGE_PRIVATE_BUCKET_NAME"],
+      message: "Private and public storage buckets must differ",
+    });
+  }
+  if (
+    options.requireStorage &&
+    (!env.STORAGE_PRIVATE_BUCKET_NAME ||
+      env.STORAGE_PRIVATE_BUCKET_NAME.startsWith("REPLACE_WITH_"))
+  ) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["STORAGE_PRIVATE_BUCKET_NAME"],
+      message: "A private media storage bucket is required",
+    });
+  }
+  if (
+    options.requireCdnPurge &&
+    env.STORAGE_PROVIDER === "cloudflare_r2" &&
+    env.STORAGE_PUBLIC_URL &&
+    !env.CLOUDFLARE_ZONE_ID &&
+    !env.CLOUDFLARE_API_TOKEN
+  ) {
+    ctx.addIssue({
+      code: "custom",
+      path: ["CLOUDFLARE_ZONE_ID"],
+      message: "Configure the Cloudflare zone ID and token so removed media can be purged",
+    });
+  }
   if (env.NODE_ENV !== "production" || !options.requireStorage) return;
 
   const requiredProductionStorageFields = [
@@ -141,18 +206,41 @@ function validateProductionEnvironment(
   }
 }
 
+const httpOrigin = z
+  .string()
+  .refine((value) => {
+    const url = URL.parse(value);
+    return Boolean(
+      url &&
+        ["http:", "https:"].includes(url.protocol) &&
+        !url.username &&
+        !url.password &&
+        url.pathname === "/" &&
+        !url.search &&
+        !url.hash,
+    );
+  }, "Must be an HTTP(S) origin without credentials, path, query, or fragment")
+  .transform((value) => new URL(value).origin);
+
 const ApiEnvRawSchema = z
-  .object({ ...commonEnvShape, JWT_SECRET: jwtSecretSchema })
+  .object({
+    ...commonEnvShape,
+    JWT_SECRET: jwtSecretSchema,
+    API_PUBLIC_ORIGIN: httpOrigin.optional(),
+    ENABLE_SWAGGER: z.enum(["true", "false"]).optional(),
+  })
   .superRefine((env, ctx) =>
-    validateProductionEnvironment(env, ctx, { requireJwt: true, requireStorage: true }),
+    validateEnvironment(env, ctx, { requireJwt: true, requireStorage: true }),
   );
 
 const ServiceEnvRawSchema = (requireStorage: boolean) =>
-  z
-    .object({ ...commonEnvShape, JWT_SECRET: optionalJwtSecretSchema })
-    .superRefine((env, ctx) =>
-      validateProductionEnvironment(env, ctx, { requireJwt: false, requireStorage }),
-    );
+  z.object({ ...commonEnvShape, JWT_SECRET: optionalJwtSecretSchema }).superRefine((env, ctx) =>
+    validateEnvironment(env, ctx, {
+      requireJwt: false,
+      requireStorage,
+      requireCdnPurge: requireStorage,
+    }),
+  );
 
 export type ApiEnv = z.infer<typeof ApiEnvRawSchema>;
 export type ServiceEnv = z.infer<ReturnType<typeof ServiceEnvRawSchema>>;

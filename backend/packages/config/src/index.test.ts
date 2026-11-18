@@ -4,9 +4,34 @@ import { parseApiEnv, parseServiceEnv } from "./index.js";
 describe("parseApiEnv", () => {
   const validDbUrl = "postgres://postgres:postgres@localhost:5432/streamflow";
   const validJwtSecret = "super-secret-jwt-key-with-at-least-32-chars!!";
+  const parseValidEnv = (env: NodeJS.ProcessEnv) =>
+    parseApiEnv({
+      STORAGE_PRIVATE_BUCKET_NAME: "stream-flow-private",
+      ...env,
+    });
+
+  it.each(["true", "false"])("preserves the Swagger override %s", (value) => {
+    expect(
+      parseValidEnv({
+        DATABASE_URL: validDbUrl,
+        JWT_SECRET: validJwtSecret,
+        ENABLE_SWAGGER: value,
+      }),
+    ).toHaveProperty("ENABLE_SWAGGER", value);
+  });
+
+  it("rejects invalid Swagger flags instead of accidentally enabling documentation", () => {
+    expect(() =>
+      parseValidEnv({
+        DATABASE_URL: validDbUrl,
+        JWT_SECRET: validJwtSecret,
+        ENABLE_SWAGGER: "yes",
+      }),
+    ).toThrow();
+  });
 
   it("parses valid env with defaults", () => {
-    const config = parseApiEnv({
+    const config = parseValidEnv({
       DATABASE_URL: validDbUrl,
       JWT_SECRET: validJwtSecret,
     });
@@ -19,16 +44,25 @@ describe("parseApiEnv", () => {
       REDIS_URL: "redis://127.0.0.1:6379",
       CACHE_TTL_SECONDS: 60,
       TRANSCODE_QUEUE_NAME: "media-transcode-queue",
+      MEDIA_TASK_QUEUE_NAME: "media-task-queue",
       TRANSCODE_CONCURRENCY: 2,
       TRANSCODE_MAX_ATTEMPTS: 3,
       KAFKA_BROKERS: "127.0.0.1:9092",
       KAFKA_PLAYBACK_TOPIC: "media-playback-events",
       KAFKA_CONSUMER_GROUP: "streamflow-analytics-group",
+      STORAGE_PRIVATE_BUCKET_NAME: "stream-flow-private",
+      UPLOAD_MAX_VIDEO_BYTES: 1_073_741_824,
+      UPLOAD_MAX_AUDIO_BYTES: 104_857_600,
+      UPLOAD_MAX_ACTIVE_PER_USER: 3,
+      UPLOAD_MAX_DAILY_BYTES: 2_147_483_648,
+      UPLOAD_MAX_VIDEO_DURATION_SECONDS: 7_200,
+      UPLOAD_MAX_AUDIO_DURATION_SECONDS: 1_800,
+      PRIVATE_PREVIEW_TTL_SECONDS: 900,
     });
   });
 
   it("parses custom PORT, NODE_ENV, and Redis config", () => {
-    const config = parseApiEnv({
+    const config = parseValidEnv({
       NODE_ENV: "production",
       PORT: "8080",
       DATABASE_URL: validDbUrl,
@@ -36,6 +70,7 @@ describe("parseApiEnv", () => {
       REDIS_URL: "redis://cache.internal:6380",
       CACHE_TTL_SECONDS: "120",
       TRANSCODE_QUEUE_NAME: "custom-queue",
+      MEDIA_TASK_QUEUE_NAME: "media-task-queue",
       TRANSCODE_CONCURRENCY: "4",
       TRANSCODE_MAX_ATTEMPTS: "5",
       KAFKA_BROKERS: "kafka.internal:9093",
@@ -56,6 +91,7 @@ describe("parseApiEnv", () => {
       REDIS_URL: "redis://cache.internal:6380",
       CACHE_TTL_SECONDS: 120,
       TRANSCODE_QUEUE_NAME: "custom-queue",
+      MEDIA_TASK_QUEUE_NAME: "media-task-queue",
       TRANSCODE_CONCURRENCY: 4,
       TRANSCODE_MAX_ATTEMPTS: 5,
       KAFKA_BROKERS: "kafka.internal:9093",
@@ -66,6 +102,14 @@ describe("parseApiEnv", () => {
       STORAGE_BUCKET_NAME: "streamflow-media",
       STORAGE_ACCESS_KEY_ID: "key_abc",
       STORAGE_SECRET_ACCESS_KEY: "secret_xyz",
+      STORAGE_PRIVATE_BUCKET_NAME: "stream-flow-private",
+      UPLOAD_MAX_VIDEO_BYTES: 1_073_741_824,
+      UPLOAD_MAX_AUDIO_BYTES: 104_857_600,
+      UPLOAD_MAX_ACTIVE_PER_USER: 3,
+      UPLOAD_MAX_DAILY_BYTES: 2_147_483_648,
+      UPLOAD_MAX_VIDEO_DURATION_SECONDS: 7_200,
+      UPLOAD_MAX_AUDIO_DURATION_SECONDS: 1_800,
+      PRIVATE_PREVIEW_TTL_SECONDS: 900,
     });
   });
 
@@ -81,13 +125,13 @@ describe("parseApiEnv", () => {
 
   it("throws error when JWT_SECRET is missing or less than 32 characters", () => {
     expect(() =>
-      parseApiEnv({
+      parseValidEnv({
         DATABASE_URL: validDbUrl,
       }),
     ).toThrow(/JWT_SECRET/);
 
     expect(() =>
-      parseApiEnv({
+      parseValidEnv({
         DATABASE_URL: validDbUrl,
         JWT_SECRET: "short-secret",
       }),
@@ -95,13 +139,13 @@ describe("parseApiEnv", () => {
   });
 
   it("throws error when DATABASE_URL is missing", () => {
-    expect(() => parseApiEnv({})).toThrow(/DATABASE_URL/);
+    expect(() => parseValidEnv({})).toThrow(/DATABASE_URL/);
   });
 
   it("throws error without leaking secret values when DATABASE_URL is invalid", () => {
     const secretUrl = "not-a-valid-url-secret123";
     try {
-      parseApiEnv({ DATABASE_URL: secretUrl });
+      parseValidEnv({ DATABASE_URL: secretUrl });
       expect.fail("Should have thrown error");
     } catch (err: unknown) {
       expect(err).toBeInstanceOf(Error);
@@ -113,21 +157,21 @@ describe("parseApiEnv", () => {
 
   it("throws error when PORT is invalid", () => {
     expect(() =>
-      parseApiEnv({
+      parseValidEnv({
         DATABASE_URL: validDbUrl,
         PORT: "not-a-port",
       }),
     ).toThrow(/PORT/);
 
     expect(() =>
-      parseApiEnv({
+      parseValidEnv({
         DATABASE_URL: validDbUrl,
         PORT: "70000",
       }),
     ).toThrow(/PORT/);
 
     expect(() =>
-      parseApiEnv({
+      parseValidEnv({
         DATABASE_URL: validDbUrl,
         PORT: "0",
       }),
@@ -136,7 +180,7 @@ describe("parseApiEnv", () => {
 
   it("throws error when NODE_ENV is unrecognized", () => {
     expect(() =>
-      parseApiEnv({
+      parseValidEnv({
         DATABASE_URL: validDbUrl,
         JWT_SECRET: validJwtSecret,
         NODE_ENV: "staging",
@@ -145,21 +189,56 @@ describe("parseApiEnv", () => {
   });
 
   it("parses optional storage configuration correctly", () => {
-    const config = parseApiEnv({
+    const config = parseValidEnv({
       DATABASE_URL: validDbUrl,
       JWT_SECRET: validJwtSecret,
       STORAGE_PROVIDER: "cloudflare_r2",
       STORAGE_ENDPOINT: "https://account123.r2.cloudflarestorage.com",
+      STORAGE_PUBLIC_ENDPOINT: "https://uploads.example.com",
       STORAGE_BUCKET_NAME: "streamflow-media",
       STORAGE_ACCESS_KEY_ID: "key_abc",
       STORAGE_SECRET_ACCESS_KEY: "secret_xyz",
+      STORAGE_PRIVATE_BUCKET_NAME: "stream-flow-private",
     });
 
     expect(config.STORAGE_PROVIDER).toBe("cloudflare_r2");
     expect(config.STORAGE_ENDPOINT).toBe("https://account123.r2.cloudflarestorage.com");
+    expect(config.STORAGE_PUBLIC_ENDPOINT).toBe("https://uploads.example.com");
     expect(config.STORAGE_BUCKET_NAME).toBe("streamflow-media");
     expect(config.STORAGE_ACCESS_KEY_ID).toBe("key_abc");
     expect(config.STORAGE_SECRET_ACCESS_KEY).toBe("secret_xyz");
+    expect(config.STORAGE_PRIVATE_BUCKET_NAME).toBe("stream-flow-private");
+  });
+
+  it("requires a private bucket without echoing configuration values", () => {
+    expect(() => parseApiEnv({ DATABASE_URL: validDbUrl, JWT_SECRET: validJwtSecret })).toThrow(
+      /STORAGE_PRIVATE_BUCKET_NAME/,
+    );
+  });
+
+  it("requires explicit storage credentials in production", () => {
+    expect(() =>
+      parseApiEnv({
+        NODE_ENV: "production",
+        DATABASE_URL: validDbUrl,
+        JWT_SECRET: validJwtSecret,
+        STORAGE_PRIVATE_BUCKET_NAME: "stream-flow-private",
+      }),
+    ).toThrow(/STORAGE_ACCESS_KEY_ID/);
+  });
+
+  it("requires Cloudflare cache purge credentials in a media worker with a public R2 CDN", () => {
+    expect(() =>
+      parseServiceEnv(
+        {
+          DATABASE_URL: validDbUrl,
+          STORAGE_PROVIDER: "cloudflare_r2",
+          STORAGE_PRIVATE_BUCKET_NAME: "stream-flow-private",
+          STORAGE_PUBLIC_URL: "https://media.example.com",
+        },
+        { requireStorage: true },
+      ),
+    ).toThrow(/CLOUDFLARE_ZONE_ID/);
   });
 
   it("allows non-API services to run without receiving the JWT secret", () => {
@@ -191,6 +270,7 @@ describe("parseApiEnv", () => {
         STORAGE_PROVIDER: "minio",
         STORAGE_ENDPOINT: "http://minio:9000",
         STORAGE_BUCKET_NAME: "streamflow-media-dev",
+        STORAGE_PRIVATE_BUCKET_NAME: "streamflow-media-dev-private",
         STORAGE_ACCESS_KEY_ID: "worker-access",
         STORAGE_SECRET_ACCESS_KEY: "worker-secret",
       },
@@ -200,4 +280,6 @@ describe("parseApiEnv", () => {
     expect(config.STORAGE_PROVIDER).toBe("minio");
     expect(config.JWT_SECRET).toBeUndefined();
   });
+
+
 });

@@ -1,27 +1,26 @@
 import { type DynamicModule, Module } from "@nestjs/common";
-import type { ApiEnv } from "@streamflow/config";
 import type { DatabaseHandle } from "@streamflow/database";
-import { DATABASE_HANDLE_TOKEN } from "../constants.js";
-import { QueueModule } from "../queue/queue.module.js";
-import { StorageModule } from "../storage/storage.module.js";
+import { API_CONFIG_TOKEN, DATABASE_HANDLE_TOKEN } from "../constants.js";
 import { UploadController } from "./upload.controller.js";
 import { UploadService } from "./upload.service.js";
+import { UserUploadController } from "./user-upload.controller.js";
 
 @Module({})
 export class UploadModule {
-  static register(config: ApiEnv, databaseHandle: DatabaseHandle): DynamicModule {
+  static register(config: unknown, databaseHandle: DatabaseHandle): DynamicModule {
     return {
       module: UploadModule,
-      imports: [StorageModule.register(config), QueueModule.register(config, databaseHandle)],
-      controllers: [UploadController],
+      imports: [],
+      controllers: [UploadController, UserUploadController],
       providers: [
         UploadService,
+        { provide: API_CONFIG_TOKEN, useValue: config },
         {
           provide: DATABASE_HANDLE_TOKEN,
           useValue: databaseHandle,
         },
       ],
-      exports: [UploadService, StorageModule],
+      exports: [UploadService],
     };
   }
 }

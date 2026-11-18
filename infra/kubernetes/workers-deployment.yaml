@@ -58,12 +58,15 @@ spec:
             requests:
               cpu: "500m"
               memory: "512Mi"
+              ephemeral-storage: "2Gi"
             limits:
               cpu: "2000m"
               memory: "1Gi"
+              ephemeral-storage: "16Gi"
       volumes:
         - name: worker-tmp
-          emptyDir: {}
+          emptyDir:
+            sizeLimit: 14Gi
 ---
 apiVersion: apps/v1
 kind: Deployment

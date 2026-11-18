@@ -1,4 +1,5 @@
-import type { MediaMetadata } from "@streamflow/contracts";
+import type { MediaMetadata, MediaTaskPayload } from "@streamflow/contracts";
+import { sql } from "drizzle-orm";
 import {
   bigint,
   index,
@@ -36,6 +37,46 @@ export const transcodeStatusEnum = pgEnum("transcode_status", [
   "PROCESSING",
   "COMPLETED",
   "FAILED",
+]);
+export const processingStatusEnum = pgEnum("processing_status", [
+  "AWAITING_UPLOAD",
+  "QUEUED",
+  "PROCESSING",
+  "READY",
+  "FAILED",
+]);
+export const moderationStatusEnum = pgEnum("moderation_status", [
+  "DRAFT",
+  "PENDING_REVIEW",
+  "APPROVED",
+  "REJECTED",
+]);
+export const publicationStatusEnum = pgEnum("publication_status", [
+  "UNPUBLISHED",
+  "PUBLISHING",
+  "PUBLISHED",
+  "FAILED",
+  "REMOVING",
+  "REMOVED",
+]);
+export const mediaTaskKindEnum = pgEnum("media_task_kind", [
+  "TRANSCODE",
+  "PUBLISH",
+  "DELETE",
+  "INVALIDATE_CACHE",
+]);
+export const mediaTaskStatusEnum = pgEnum("media_task_status", [
+  "PENDING",
+  "CLAIMED",
+  "DONE",
+  "FAILED",
+]);
+export const assetStorageScopeEnum = pgEnum("asset_storage_scope", ["PRIVATE", "PUBLIC"]);
+export const reviewDecisionEnum = pgEnum("review_decision", ["APPROVED", "REJECTED"]);
+export const uploadQuotaReservationStatusEnum = pgEnum("upload_quota_reservation_status", [
+  "RESERVED",
+  "CHARGED",
+  "RELEASED",
 ]);
 
 export const usersTable = pgTable(
@@ -104,9 +145,26 @@ export const mediaTable = pgTable(
     title: varchar("title", { length: 255 }).notNull(),
     slug: varchar("slug", { length: 255 }).notNull(),
     status: mediaStatusEnum("status").notNull().default("DRAFT"),
+    ownerId: uuid("owner_id").references(() => usersTable.id, { onDelete: "set null" }),
+    description: text("description"),
+    processingStatus: processingStatusEnum("processing_status")
+      .notNull()
+      .default("AWAITING_UPLOAD"),
+    moderationStatus: moderationStatusEnum("moderation_status").notNull().default("DRAFT"),
+    publicationStatus: publicationStatusEnum("publication_status").notNull().default("UNPUBLISHED"),
+    version: integer("version").notNull().default(1),
+    submittedAt: timestamp("submitted_at", { withTimezone: true }),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    processingRunId: uuid("processing_run_id"),
+    progressPercent: integer("progress_percent").notNull().default(0),
+    errorMessage: text("error_message"),
+    rejectionReason: text("rejection_reason"),
     durationMs: integer("duration_ms"),
     metadata: jsonb("metadata").$type<MediaMetadata>(),
-    classificationLabels: text("classification_labels").array().notNull().default([]),
+    classificationLabels: text("classification_labels")
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
     albumId: uuid("album_id").references(() => albumsTable.id, { onDelete: "set null" }),
     publishedAt: timestamp("published_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
@@ -260,6 +318,10 @@ export const mediaAssetsTable = pgTable(
       .notNull()
       .references(() => mediaTable.id, { onDelete: "cascade" }),
     kind: assetKindEnum("kind").notNull(),
+    storageScope: assetStorageScopeEnum("storage_scope").notNull().default("PUBLIC"),
+    bucket: varchar("bucket", { length: 255 }),
+    processingRunId: uuid("processing_run_id"),
+    etag: varchar("etag", { length: 255 }),
     objectKey: varchar("object_key", { length: 255 }).notNull(),
     sizeBytes: bigint("size_bytes", { mode: "bigint" }).notNull(),
     mimeType: varchar("mime_type", { length: 128 }).notNull(),
@@ -284,6 +346,7 @@ export const transcodeJobsTable = pgTable(
       .notNull()
       .references(() => mediaAssetsTable.id, { onDelete: "cascade" }),
     profileVersion: integer("profile_version").notNull().default(1),
+    mediaVersion: integer("media_version").notNull().default(1),
     status: transcodeStatusEnum("status").notNull().default("QUEUED"),
     progressPercent: integer("progress_percent").notNull().default(0),
     attempts: integer("attempts").notNull().default(0),
@@ -298,6 +361,82 @@ export const transcodeJobsTable = pgTable(
       table.profileVersion,
     ),
     index("transcode_jobs_status_created_idx").on(table.status, table.createdAt),
+  ],
+);
+
+export const mediaReviewsTable = pgTable(
+  "media_reviews",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    mediaId: uuid("media_id")
+      .notNull()
+      .references(() => mediaTable.id, { onDelete: "cascade" }),
+    reviewerId: uuid("reviewer_id")
+      .notNull()
+      .references(() => usersTable.id, { onDelete: "restrict" }),
+    reviewedVersion: integer("reviewed_version").notNull(),
+    processingRunId: uuid("processing_run_id"),
+    decision: reviewDecisionEnum("decision").notNull(),
+    reason: text("reason"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index("media_reviews_media_created_idx").on(table.mediaId, table.createdAt.desc())],
+);
+
+export const mediaTasksTable = pgTable(
+  "media_tasks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    kind: mediaTaskKindEnum("kind").notNull(),
+    mediaId: uuid("media_id").references(() => mediaTable.id, { onDelete: "set null" }),
+    payload: jsonb("payload").$type<MediaTaskPayload>().notNull(),
+    status: mediaTaskStatusEnum("status").notNull().default("PENDING"),
+    attempts: integer("attempts").notNull().default(0),
+    availableAt: timestamp("available_at", { withTimezone: true }).defaultNow().notNull(),
+    leaseToken: uuid("lease_token"),
+    leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
+    lastError: text("last_error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("media_tasks_status_available_idx").on(table.status, table.availableAt),
+    index("media_tasks_media_status_idx").on(table.mediaId, table.status),
+  ],
+);
+
+export const uploadQuotaTable = pgTable(
+  "upload_quota",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => usersTable.id, { onDelete: "cascade" }),
+    day: varchar("day", { length: 10 }).notNull(),
+    reservedBytes: bigint("reserved_bytes", { mode: "number" }).notNull().default(0),
+    chargedBytes: bigint("charged_bytes", { mode: "number" }).notNull().default(0),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.day] })],
+);
+
+export const uploadQuotaReservationsTable = pgTable(
+  "upload_quota_reservations",
+  {
+    sessionId: uuid("session_id")
+      .primaryKey()
+      .references(() => uploadSessionsTable.id, { onDelete: "cascade" }),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => usersTable.id, { onDelete: "cascade" }),
+    day: varchar("day", { length: 10 }).notNull(),
+    expectedBytes: bigint("expected_bytes", { mode: "number" }).notNull(),
+    status: uploadQuotaReservationStatusEnum("status").notNull().default("RESERVED"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("upload_quota_reservations_user_status_idx").on(table.userId, table.status),
+    index("upload_quota_reservations_day_status_idx").on(table.day, table.status),
   ],
 );
 
@@ -348,6 +487,11 @@ export type AlbumSelect = typeof albumsTable.$inferSelect;
 export type AlbumInsert = typeof albumsTable.$inferInsert;
 export type MediaSelect = typeof mediaTable.$inferSelect;
 export type MediaInsert = typeof mediaTable.$inferInsert;
+export type MediaReviewSelect = typeof mediaReviewsTable.$inferSelect;
+export type MediaReviewInsert = typeof mediaReviewsTable.$inferInsert;
+export type MediaTaskRow = typeof mediaTasksTable.$inferSelect;
+export type UploadQuotaRow = typeof uploadQuotaTable.$inferSelect;
+export type UploadQuotaReservationRow = typeof uploadQuotaReservationsTable.$inferSelect;
 export type MediaArtistSelect = typeof mediaArtistsTable.$inferSelect;
 export type MediaArtistInsert = typeof mediaArtistsTable.$inferInsert;
 export type FavoriteSelect = typeof favoritesTable.$inferSelect;

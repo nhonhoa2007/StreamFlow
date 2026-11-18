@@ -1,6 +1,5 @@
 "use client";
 
-import Hls from "hls.js";
 import {
   ChevronDown,
   ListMusic,
@@ -12,6 +11,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "../lib/auth-context";
+import { attachHlsPlayback } from "../lib/hls-playback";
 import { fetchPlaybackManifest, updatePlaybackProgress } from "../lib/media-api";
 import { usePlayback } from "../lib/playback-context";
 import { ProgressSync } from "../lib/progress-sync";
@@ -24,7 +24,7 @@ export function PlayerShell() {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const latest = useRef({ playback, accessToken });
   latest.current = { playback, accessToken };
-  const hlsRef = useRef<Hls | null>(null);
+  const hlsRef = useRef<ReturnType<typeof attachHlsPlayback> | null>(null);
   const [levels, setLevels] = useState<{ id: number; label: string }[]>([]);
   const [quality, setQuality] = useState(-1);
   const [buffering, setBuffering] = useState(false);
@@ -70,37 +70,28 @@ export function PlayerShell() {
           fail();
           return;
         }
-        const source = result.data.sourceUrl ?? result.data.masterPlaylistUrl;
+        const source = result.data.masterPlaylistUrl ?? result.data.sourceUrl;
         setSubtitleUrl(result.data.subtitleUrl);
         if (!source) {
           fail();
           return;
         }
-        if (!source.includes(".m3u8")) {
+        if (result.data.masterPlaylistUrl || source.includes(".m3u8")) {
+          hlsRef.current = attachHlsPlayback(video, source, {
+            maxBufferLength: 30,
+            onError: fail,
+            onLevels: setLevels,
+          });
+        } else {
           video.src = source;
           video.load();
-        } else if (Hls.isSupported()) {
-          const hls = new Hls({ capLevelToPlayerSize: true, maxBufferLength: 30 });
-          hlsRef.current = hls;
-          hls.on(Hls.Events.MANIFEST_PARSED, (_, data) => {
-            setLevels(
-              data.levels.map((level, id) => ({ id, label: level.name || `${level.height}p` })),
-            );
-          });
-          hls.on(Hls.Events.ERROR, (_, data) => {
-            if (data.fatal) fail();
-          });
-          hls.loadSource(source);
-          hls.attachMedia(video);
-        } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
-          video.src = source;
-        } else fail();
+        }
       })
       .catch(fail);
     return () => {
       cancelled = true;
       loaded.current = false;
-      hlsRef.current?.destroy();
+      hlsRef.current?.dispose();
       hlsRef.current = null;
       video.pause();
       video.removeAttribute("src");
@@ -296,7 +287,7 @@ export function PlayerShell() {
                   onChange={(event) => {
                     const level = Number(event.target.value);
                     setQuality(level);
-                    if (hlsRef.current) hlsRef.current.currentLevel = level;
+                    hlsRef.current?.setQuality(level);
                   }}
                   className="rounded-lg border border-white/10 bg-sf-surface px-3 py-2 text-white"
                 >

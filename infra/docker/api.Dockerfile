@@ -8,7 +8,7 @@ WORKDIR /app
 
 # Stage 2: Compilation and build
 FROM base AS builder
-COPY pnpm-lock.yaml pnpm-workspace.yaml package.json turbo.json ./
+COPY pnpm-lock.yaml pnpm-workspace.yaml package.json turbo.json tsconfig.base.json ./
 COPY shared ./shared
 COPY backend ./backend
 COPY frontend ./frontend
@@ -18,6 +18,7 @@ RUN pnpm --filter @streamflow/config build && \
     pnpm --filter @streamflow/contracts build && \
     pnpm --filter @streamflow/logger build && \
     pnpm --filter @streamflow/cache build && \
+    pnpm --filter @streamflow/storage build && \
     pnpm --filter @streamflow/database build && \
     pnpm --filter @streamflow/api build && \
     pnpm --filter @streamflow/media-worker build && \
@@ -36,4 +37,4 @@ COPY --chown=nestjs:nodejs --from=builder /app ./
 
 USER nestjs
 EXPOSE 3000
-CMD ["node", "backend/apps/api/dist/src/main.js"]
+CMD ["node", "backend/apps/api/dist/main.js"]

@@ -1,4 +1,5 @@
 import { Inject, Injectable, NotFoundException } from "@nestjs/common";
+import { LOCAL_PUBLIC_MEDIA_BUCKET } from "@streamflow/config";
 import type {
   PlaybackManifestResponse,
   ProgressResponse,
@@ -10,10 +11,12 @@ import {
   type DatabaseHandle,
   mediaAssetsTable,
   mediaTable,
+  playableAssetExists,
+  publicMediaPredicate,
   startPlaybackSession,
   updatePlaybackProgressMonotonic,
 } from "@streamflow/database";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { API_CONFIG_TOKEN, DATABASE_HANDLE_TOKEN } from "../constants.js";
 import type { StorageConfig } from "../storage/storage.service.js";
 
@@ -30,12 +33,21 @@ export class PlaybackService {
     if (this.config.STORAGE_PUBLIC_URL) {
       return `${this.config.STORAGE_PUBLIC_URL}/${objectKey}`;
     }
-    const endpoint = this.config.STORAGE_ENDPOINT || "http://127.0.0.1:9000";
-    const bucket = this.config.STORAGE_BUCKET_NAME || "streamflow-media-dev";
+    const endpoint =
+      this.config.STORAGE_PUBLIC_ENDPOINT ||
+      this.config.STORAGE_ENDPOINT ||
+      "http://127.0.0.1:9000";
+    const bucket = this.config.STORAGE_BUCKET_NAME || LOCAL_PUBLIC_MEDIA_BUCKET;
     return `${endpoint}/${bucket}/${objectKey}`;
   }
 
   async start(userId: string, mediaId: string): Promise<StartPlaybackResponse> {
+    const [media] = await this.databaseHandle.db
+      .select({ id: mediaTable.id })
+      .from(mediaTable)
+      .where(and(eq(mediaTable.id, mediaId), publicMediaPredicate(), playableAssetExists()))
+      .limit(1);
+    if (!media) throw new NotFoundException("Media item not found or not ready for playback");
     const res = await startPlaybackSession(this.databaseHandle.db, userId, mediaId);
     return {
       sessionId: res.sessionId,
@@ -73,7 +85,7 @@ export class PlaybackService {
     const [media] = await db
       .select()
       .from(mediaTable)
-      .where(and(eq(mediaTable.id, mediaId), eq(mediaTable.status, "READY")))
+      .where(and(eq(mediaTable.id, mediaId), publicMediaPredicate()))
       .limit(1);
 
     if (!media) {
@@ -84,21 +96,42 @@ export class PlaybackService {
     const assets = await db
       .select()
       .from(mediaAssetsTable)
-      .where(eq(mediaAssetsTable.mediaId, mediaId));
+      .where(
+        and(
+          eq(mediaAssetsTable.mediaId, mediaId),
+          eq(mediaAssetsTable.storageScope, "PUBLIC"),
+          sql`${mediaAssetsTable.processingRunId} is not distinct from ${media.processingRunId}::uuid`,
+        ),
+      );
 
     const masterAsset = assets.find(
-      (a) => a.kind === "HLS_PLAYLIST" && a.objectKey.endsWith("master.m3u8"),
+      (a) => a.kind === "HLS_PLAYLIST" && a.objectKey.endsWith("/master.m3u8"),
     );
 
-    const masterPlaylistUrl = masterAsset
-      ? this.buildAssetUrl(masterAsset.objectKey)
-      : this.buildAssetUrl(`hls/${mediaId}/master.m3u8`);
+    if (!masterAsset || masterAsset.storageScope !== "PUBLIC") {
+      throw new NotFoundException("Published playback assets are unavailable");
+    }
+    const masterPlaylistUrl = this.buildAssetUrl(masterAsset.objectKey);
 
-    const thumbnailAsset = assets.find((a) => a.kind === "THUMBNAIL");
+    if (media.type === "AUDIO") {
+      return {
+        mediaId: media.id,
+        type: "AUDIO",
+        title: media.title,
+        masterPlaylistUrl,
+      };
+    }
+
+    const thumbnailAsset = assets.find(
+      (a) => a.kind === "THUMBNAIL" && a.storageScope === "PUBLIC",
+    );
     const thumbnailUrl = thumbnailAsset ? this.buildAssetUrl(thumbnailAsset.objectKey) : undefined;
 
     const variantAssets = assets.filter(
-      (a) => a.kind === "HLS_PLAYLIST" && !a.objectKey.endsWith("master.m3u8"),
+      (a) =>
+        a.kind === "HLS_PLAYLIST" &&
+        a.storageScope === "PUBLIC" &&
+        !a.objectKey.endsWith("/master.m3u8"),
     );
 
     const renditions: RenditionProfile[] = variantAssets.map((va) => {
@@ -133,16 +166,10 @@ export class PlaybackService {
 
     return {
       mediaId: media.id,
-      type: media.type,
+      type: "VIDEO",
       title: media.title,
       masterPlaylistUrl,
       thumbnailUrl,
-      sourceUrl:
-        media.type === "AUDIO"
-          ? assets
-              .filter((asset) => asset.kind === "SOURCE_AUDIO")
-              .map((asset) => this.buildAssetUrl(asset.objectKey))[0]
-          : undefined,
       renditions,
     };
   }
@@ -155,17 +182,28 @@ export class PlaybackService {
     const [thumb] = await db
       .select()
       .from(mediaAssetsTable)
-      .where(and(eq(mediaAssetsTable.mediaId, mediaId), eq(mediaAssetsTable.kind, "THUMBNAIL")))
+      .innerJoin(mediaTable, eq(mediaAssetsTable.mediaId, mediaTable.id))
+      .where(
+        and(
+          eq(mediaAssetsTable.mediaId, mediaId),
+          eq(mediaAssetsTable.kind, "THUMBNAIL"),
+          eq(mediaAssetsTable.storageScope, "PUBLIC"),
+          sql`${mediaAssetsTable.processingRunId} is not distinct from ${mediaTable.processingRunId}`,
+          publicMediaPredicate(),
+        ),
+      )
       .limit(1);
 
     if (!thumb) {
       throw new NotFoundException("Thumbnail not found for this media");
     }
 
+    const asset = thumb.media_assets;
+
     return {
       mediaId,
-      objectKey: thumb.objectKey,
-      thumbnailUrl: this.buildAssetUrl(thumb.objectKey),
+      objectKey: asset.objectKey,
+      thumbnailUrl: this.buildAssetUrl(asset.objectKey),
     };
   }
 }

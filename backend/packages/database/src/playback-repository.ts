@@ -2,6 +2,7 @@ import type { ContinueItem } from "@streamflow/contracts";
 import { and, desc, eq, gt } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import type postgres from "postgres";
+import { publicMediaPredicate } from "./media-visibility.js";
 import {
   mediaTable,
   outboxEventsTable,
@@ -194,7 +195,7 @@ export async function getContinueWatching(
     .where(
       and(
         eq(playbackProgressTable.userId, userId),
-        eq(mediaTable.status, "READY"),
+        publicMediaPredicate(),
         gt(playbackProgressTable.positionMs, 0),
       ),
     )

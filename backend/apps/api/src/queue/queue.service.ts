@@ -1,181 +1,117 @@
+import { randomUUID } from "node:crypto";
+import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
+import type { TranscodeJobStatusResponse, TranscodeStatus } from "@streamflow/contracts";
 import {
-  BadRequestException,
-  Inject,
-  Injectable,
-  NotFoundException,
-  type OnModuleDestroy,
-} from "@nestjs/common";
-import type { ApiEnv } from "@streamflow/config";
-import {
-  type MetadataClassificationJobPayload,
-  type TranscodeJobPayload,
-  type TranscodeJobStatusResponse,
-  type TranscodeStatus,
-  getMetadataJobId,
-  getTranscodeJobId,
-} from "@streamflow/contracts";
-import { type DatabaseHandle, mediaAssetsTable, transcodeJobsTable } from "@streamflow/database";
-import { Queue } from "bullmq";
-import { and, desc, eq, or } from "drizzle-orm";
-import { API_CONFIG_TOKEN, DATABASE_HANDLE_TOKEN } from "../constants.js";
+  type DatabaseHandle,
+  insertMediaTask,
+  mediaAssetsTable,
+  mediaTable,
+  transcodeJobsTable,
+} from "@streamflow/database";
+import { and, desc, eq } from "drizzle-orm";
+import { DATABASE_HANDLE_TOKEN } from "../constants.js";
 
 @Injectable()
-export class QueueService implements OnModuleDestroy {
-  private readonly transcodeQueue: Queue<TranscodeJobPayload | MetadataClassificationJobPayload>;
-
+export class QueueService {
   constructor(
     @Inject(DATABASE_HANDLE_TOKEN)
     private readonly databaseHandle: DatabaseHandle,
-    @Inject(API_CONFIG_TOKEN)
-    private readonly config: ApiEnv,
-  ) {
-    const redisUrl = new URL(config.REDIS_URL || "redis://127.0.0.1:6379");
-    this.transcodeQueue = new Queue<TranscodeJobPayload | MetadataClassificationJobPayload>(
-      config.TRANSCODE_QUEUE_NAME || "media-transcode-queue",
-      {
-        connection: {
-          host: redisUrl.hostname,
-          port: Number(redisUrl.port) || 6379,
-          password: redisUrl.password || undefined,
-          maxRetriesPerRequest: null,
-        },
-      },
-    );
-    this.transcodeQueue.on("error", () => {
-      // Fail-open: suppress unhandled redis connection errors
-    });
-  }
-
-  async enqueueMetadataClassification(
-    mediaId: string,
-    sourceAssetId?: string,
-  ): Promise<{ jobId: string; status: string }> {
-    const db = this.databaseHandle.db;
-    const [sourceAsset] = await db
-      .select()
-      .from(mediaAssetsTable)
-      .where(
-        sourceAssetId
-          ? and(eq(mediaAssetsTable.id, sourceAssetId), eq(mediaAssetsTable.mediaId, mediaId))
-          : and(
-              eq(mediaAssetsTable.mediaId, mediaId),
-              // A media item has at most one source asset in normal operation.
-              // The first source asset is sufficient for an explicit requeue.
-              or(
-                eq(mediaAssetsTable.kind, "SOURCE_VIDEO"),
-                eq(mediaAssetsTable.kind, "SOURCE_AUDIO"),
-              ),
-            ),
-      )
-      .limit(1);
-
-    if (!sourceAsset) {
-      throw new BadRequestException("No source asset found for media item");
-    }
-
-    const jobId = getMetadataJobId(mediaId, sourceAsset.id);
-    const existing = await this.transcodeQueue.getJob(jobId);
-    if (existing) {
-      const state = await existing.getState();
-      const status = state === "completed" ? "COMPLETED" : state === "failed" ? "FAILED" : "QUEUED";
-      return { jobId, status };
-    }
-
-    const payload: MetadataClassificationJobPayload = {
-      jobType: "metadata",
-      mediaId,
-      sourceAssetId: sourceAsset.id,
-      sourceObjectKey: sourceAsset.objectKey,
-    };
-    await this.transcodeQueue.add("metadata-classification", payload, {
-      jobId,
-      attempts: this.config.TRANSCODE_MAX_ATTEMPTS || 3,
-      backoff: { type: "exponential", delay: 1000 },
-      removeOnComplete: 100,
-      removeOnFail: 500,
-    });
-    return { jobId, status: "QUEUED" };
-  }
-
-  async onModuleDestroy(): Promise<void> {
-    await this.transcodeQueue.close();
-  }
+  ) {}
 
   async enqueueTranscode(
     mediaId: string,
     profileVersion = 1,
   ): Promise<{ jobId: string; status: string }> {
     const db = this.databaseHandle.db;
-
-    // Find source video asset for this media item
-    const [sourceAsset] = await db
+    const [snapshot] = await db
+      .select()
+      .from(mediaTable)
+      .where(eq(mediaTable.id, mediaId))
+      .limit(1);
+    if (!snapshot || snapshot.deletedAt) throw new NotFoundException("Media item not found");
+    if (snapshot.moderationStatus === "APPROVED" || snapshot.publicationStatus === "PUBLISHED") {
+      throw new BadRequestException(
+        "Reviewed media is immutable; create a new submission to replace it",
+      );
+    }
+    if (snapshot.processingStatus === "QUEUED" || snapshot.processingStatus === "PROCESSING") {
+      if (snapshot.processingRunId)
+        return { jobId: snapshot.processingRunId, status: snapshot.processingStatus };
+      throw new BadRequestException("Media processing state is inconsistent");
+    }
+    if (
+      snapshot.processingStatus !== "FAILED" ||
+      !["DRAFT", "REJECTED"].includes(snapshot.moderationStatus)
+    ) {
+      throw new BadRequestException(
+        "Only failed private-source media can be retried through this endpoint",
+      );
+    }
+    const kind = snapshot.type === "VIDEO" ? "SOURCE_VIDEO" : "SOURCE_AUDIO";
+    const [source] = await db
       .select()
       .from(mediaAssetsTable)
-      .where(and(eq(mediaAssetsTable.mediaId, mediaId), eq(mediaAssetsTable.kind, "SOURCE_VIDEO")))
+      .where(
+        and(
+          eq(mediaAssetsTable.mediaId, mediaId),
+          eq(mediaAssetsTable.kind, kind),
+          eq(mediaAssetsTable.storageScope, "PRIVATE"),
+        ),
+      )
       .limit(1);
-
-    if (!sourceAsset) {
-      throw new BadRequestException("No SOURCE_VIDEO asset found for media item");
-    }
-
-    const jobId = getTranscodeJobId(mediaId, sourceAsset.id, profileVersion);
-
-    // Upsert transcode_jobs record atomically with onConflictDoNothing
-    await db
-      .insert(transcodeJobsTable)
-      .values({
-        mediaId,
-        sourceAssetId: sourceAsset.id,
-        profileVersion,
-        status: "QUEUED",
-        progressPercent: 0,
-        attempts: 0,
-      })
-      .onConflictDoNothing();
-
-    const [jobRecord] = await db
-      .select()
+    if (!source?.etag || !source.bucket)
+      throw new BadRequestException("No verified private source is available for processing");
+    const runId = randomUUID();
+    const [latest] = await db
+      .select({ profileVersion: transcodeJobsTable.profileVersion })
       .from(transcodeJobsTable)
       .where(
         and(
           eq(transcodeJobsTable.mediaId, mediaId),
-          eq(transcodeJobsTable.sourceAssetId, sourceAsset.id),
-          eq(transcodeJobsTable.profileVersion, profileVersion),
+          eq(transcodeJobsTable.sourceAssetId, source.id),
         ),
       )
+      .orderBy(desc(transcodeJobsTable.profileVersion))
       .limit(1);
-
-    // If job already finished, return status without re-enqueuing
-    if (jobRecord && jobRecord.status === "COMPLETED") {
-      return {
-        jobId,
-        status: "COMPLETED",
-      };
-    }
-
-    // Enqueue to BullMQ with deterministic jobId
-    const payload: TranscodeJobPayload = {
-      mediaId,
-      sourceAssetId: sourceAsset.id,
-      profileVersion,
-      sourceObjectKey: sourceAsset.objectKey,
-    };
-
-    await this.transcodeQueue.add("transcode", payload, {
-      jobId,
-      attempts: this.config.TRANSCODE_MAX_ATTEMPTS || 3,
-      backoff: {
-        type: "exponential",
-        delay: 1000,
-      },
-      removeOnComplete: 100,
-      removeOnFail: 500,
+    const nextProfileVersion = Math.max(profileVersion, (latest?.profileVersion ?? 0) + 1);
+    const result = await this.databaseHandle.client.begin(async (tx) => {
+      const [locked] = await tx<
+        {
+          version: number;
+          processing_status: string;
+          processing_run_id: string | null;
+          moderation_status: string;
+          deleted_at: Date | null;
+        }[]
+      >`
+        SELECT version, processing_status, processing_run_id, moderation_status, deleted_at FROM media WHERE id = ${mediaId}::uuid FOR UPDATE
+      `;
+      if (!locked || locked.deleted_at) throw new NotFoundException("Media item not found");
+      if (["QUEUED", "PROCESSING"].includes(locked.processing_status) && locked.processing_run_id) {
+        return { jobId: locked.processing_run_id, status: locked.processing_status };
+      }
+      if (
+        locked.processing_status !== "FAILED" ||
+        !["DRAFT", "REJECTED"].includes(locked.moderation_status)
+      ) {
+        throw new BadRequestException("Media state changed before retry");
+      }
+      await tx`UPDATE media_assets SET processing_run_id = ${runId}::uuid, updated_at = now()
+        WHERE id = ${source.id}::uuid AND storage_scope = 'PRIVATE' AND etag = ${source.etag}`;
+      await tx`INSERT INTO transcode_jobs (id, media_id, source_asset_id, profile_version, media_version, status, progress_percent, attempts)
+        VALUES (${runId}::uuid, ${mediaId}::uuid, ${source.id}::uuid, ${nextProfileVersion}, ${locked.version}, 'QUEUED', 0, 0)`;
+      await tx`UPDATE media SET processing_status = 'QUEUED', processing_run_id = ${runId}::uuid,
+        progress_percent = 0, error_message = NULL, updated_at = now() WHERE id = ${mediaId}::uuid AND version = ${locked.version}`;
+      await insertMediaTask(tx, {
+        kind: "TRANSCODE",
+        mediaId,
+        mediaVersion: locked.version,
+        runId,
+        sourceAssetId: source.id,
+      });
+      return { jobId: runId, status: "QUEUED" };
     });
-
-    return {
-      jobId,
-      status: jobRecord ? jobRecord.status : "QUEUED",
-    };
+    return result;
   }
 
   async getJobStatus(jobIdentifier: string): Promise<TranscodeJobStatusResponse> {
@@ -216,11 +152,7 @@ export class QueueService implements OnModuleDestroy {
     }
 
     return {
-      jobId: getTranscodeJobId(
-        jobRecord.mediaId,
-        jobRecord.sourceAssetId,
-        jobRecord.profileVersion,
-      ),
+      jobId: jobRecord.id,
       status: jobRecord.status as TranscodeStatus,
       progressPercent: jobRecord.progressPercent,
       attempts: jobRecord.attempts,
@@ -240,11 +172,7 @@ export class QueueService implements OnModuleDestroy {
       .orderBy(desc(transcodeJobsTable.createdAt));
 
     return records.map((jobRecord) => ({
-      jobId: getTranscodeJobId(
-        jobRecord.mediaId,
-        jobRecord.sourceAssetId,
-        jobRecord.profileVersion,
-      ),
+      jobId: jobRecord.id,
       status: jobRecord.status as TranscodeStatus,
       progressPercent: jobRecord.progressPercent,
       attempts: jobRecord.attempts,

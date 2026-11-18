@@ -24,11 +24,11 @@ describe("Studio rendering without authenticated browser access", () => {
     expect(html).toContain("This space is for administrators");
     expect(html).not.toContain('type="file"');
   });
-  it("renders labeled upload fields and supported types for the admin role", () => {
+  it("links to review and creator uploads for the admin role", () => {
     auth.user = { role: "ADMIN" };
     const html = renderToStaticMarkup(createElement(AdminWorkspace));
-    expect(html).toContain('for="media-title-input"');
-    expect(html).toContain('id="media-file-input"');
-    expect(html).toContain('accept="video/mp4,video/webm,video/quicktime"');
+    expect(html).toContain('href="/admin/reviews"');
+    expect(html).toContain('href="/my-uploads"');
+    expect(html).not.toContain('type="file"');
   });
 });

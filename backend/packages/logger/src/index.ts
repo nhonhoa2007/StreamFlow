@@ -38,9 +38,12 @@ const DEFAULT_REDACT_PATHS = [
 ];
 
 const SIGNATURE_PARAM_REGEX = /(X-Amz-Signature|X-Amz-Credential|X-Amz-Security-Token)=[^&"'\s]+/gi;
+const PREVIEW_CAPABILITY_PATH_REGEX = /(\/v1\/preview\/)[^/?\s]+/gi;
 
 export function sanitizeString(val: string): string {
-  return val.replace(SIGNATURE_PARAM_REGEX, "$1=[REDACTED]");
+  return val
+    .replace(SIGNATURE_PARAM_REGEX, "$1=[REDACTED]")
+    .replace(PREVIEW_CAPABILITY_PATH_REGEX, "$1[REDACTED]");
 }
 
 export function sanitizeValue(val: unknown, seen = new WeakSet()): unknown {

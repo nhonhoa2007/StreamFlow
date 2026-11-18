@@ -59,10 +59,38 @@ describe("Playback Sessions & Telemetry Integration Tests", () => {
         title: "Streaming Documentary",
         slug: "streaming-documentary",
         status: "READY",
+        processingStatus: "READY",
+        moderationStatus: "APPROVED",
+        publicationStatus: "PUBLISHED",
         durationMs: 720000,
       })
       .returning();
     sampleMediaId = media.id;
+
+    // Add HLS and Thumbnail assets for sampleMediaId (READY)
+    await dbHandle.db.insert(mediaAssetsTable).values([
+      {
+        mediaId: sampleMediaId,
+        kind: "HLS_PLAYLIST",
+        objectKey: `hls/${sampleMediaId}/master.m3u8`,
+        sizeBytes: 500n,
+        mimeType: "application/vnd.apple.mpegurl",
+      },
+      {
+        mediaId: sampleMediaId,
+        kind: "HLS_PLAYLIST",
+        objectKey: `hls/${sampleMediaId}/720p.m3u8`,
+        sizeBytes: 1500n,
+        mimeType: "application/vnd.apple.mpegurl",
+      },
+      {
+        mediaId: sampleMediaId,
+        kind: "THUMBNAIL",
+        objectKey: `thumbnails/${sampleMediaId}/poster.jpg`,
+        sizeBytes: 45000n,
+        mimeType: "image/jpeg",
+      },
+    ]);
   }, 20000);
 
   afterAll(async () => {
@@ -244,31 +272,6 @@ describe("Playback Sessions & Telemetry Integration Tests", () => {
         })
         .returning();
       draftMediaId = draft.id;
-
-      // Add HLS and Thumbnail assets for sampleMediaId (READY)
-      await dbHandle.db.insert(mediaAssetsTable).values([
-        {
-          mediaId: sampleMediaId,
-          kind: "HLS_PLAYLIST",
-          objectKey: `hls/${sampleMediaId}/master.m3u8`,
-          sizeBytes: 500n,
-          mimeType: "application/vnd.apple.mpegurl",
-        },
-        {
-          mediaId: sampleMediaId,
-          kind: "HLS_PLAYLIST",
-          objectKey: `hls/${sampleMediaId}/720p.m3u8`,
-          sizeBytes: 1500n,
-          mimeType: "application/vnd.apple.mpegurl",
-        },
-        {
-          mediaId: sampleMediaId,
-          kind: "THUMBNAIL",
-          objectKey: `thumbnails/${sampleMediaId}/poster.jpg`,
-          sizeBytes: 45000n,
-          mimeType: "image/jpeg",
-        },
-      ]);
     });
 
     it("GET /v1/playback/:id/manifest returns 404 for DRAFT media", async () => {
@@ -292,6 +295,39 @@ describe("Playback Sessions & Telemetry Integration Tests", () => {
       expect(body.masterPlaylistUrl).toContain(`hls/${sampleMediaId}/master.m3u8`);
       expect(body.thumbnailUrl).toContain(`thumbnails/${sampleMediaId}/poster.jpg`);
       expect(body.renditions.length).toBeGreaterThanOrEqual(1);
+    });
+
+    it("returns an audio manifest with no video renditions or thumbnail", async () => {
+      const [audio] = await dbHandle.db
+        .insert(mediaTable)
+        .values({
+          type: "AUDIO",
+          title: "Published audio",
+          slug: "published-audio-manifest",
+          status: "READY",
+          processingStatus: "READY",
+          moderationStatus: "APPROVED",
+          publicationStatus: "PUBLISHED",
+        })
+        .returning();
+      await dbHandle.db.insert(mediaAssetsTable).values({
+        mediaId: audio.id,
+        kind: "HLS_PLAYLIST",
+        objectKey: `published/${audio.id}/master.m3u8`,
+        sizeBytes: 300n,
+        mimeType: "application/vnd.apple.mpegurl",
+        storageScope: "PUBLIC",
+      });
+      const response = await app.inject({
+        method: "GET",
+        url: `/v1/playback/${audio.id}/manifest`,
+      });
+      expect(response.statusCode).toBe(200);
+      const body = JSON.parse(response.body);
+      expect(body.type).toBe("AUDIO");
+      expect(body.masterPlaylistUrl).toContain(`/published/${audio.id}/master.m3u8`);
+      expect(body.renditions).toBeUndefined();
+      expect(body.thumbnailUrl).toBeUndefined();
     });
 
     it("GET /v1/playback/:id/thumbnail returns thumbnail information for READY media", async () => {

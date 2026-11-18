@@ -5,6 +5,7 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from "@nestjs/common";
+import { mediaDetailCacheKey } from "@streamflow/cache";
 import {
   CursorPaginationQuerySchema,
   MediaDetailSchema,
@@ -14,6 +15,7 @@ import {
 import {
   type DatabaseHandle,
   getMediaDetail,
+  getPublicPlayableMediaIds,
   listMediaKeyset,
   searchMedia,
 } from "@streamflow/database";
@@ -39,17 +41,25 @@ export class MediaService {
     }
 
     const { type, classification, limit, cursor } = parseResult.data;
-    const cacheKey = `media:catalog:v3:${type || "all"}:${classification || "all"}:${limit}:${cursor || "first"}`;
+    const cacheKey = `media:catalog:v5:${type || "all"}:${classification || "all"}:${limit}:${cursor || "first"}`;
 
     try {
-      return await this.cacheService.getOrSetWithSingleflight(
+      const loadPage = async () => {
+        const result = await listMediaKeyset(this.databaseHandle.db, parseResult.data);
+        return PaginatedMediaResponseSchema.parse(result);
+      };
+      const page = await this.cacheService.getOrSetWithSingleflight(
         cacheKey,
         this.cacheService.defaultTtl,
-        async () => {
-          const result = await listMediaKeyset(this.databaseHandle.db, parseResult.data);
-          return PaginatedMediaResponseSchema.parse(result);
-        },
+        loadPage,
       );
+      const visibleIds = await getPublicPlayableMediaIds(
+        this.databaseHandle.db,
+        page.items.map(({ id }) => id),
+      );
+      if (visibleIds.length === page.items.length) return page;
+      await this.cacheService.del(cacheKey);
+      return loadPage();
     } catch (_err) {
       throw new ServiceUnavailableException("Media service temporarily unavailable");
     }
@@ -65,7 +75,7 @@ export class MediaService {
       return MediaDetailSchema.parse(detail);
     }
 
-    const cacheKey = `media:detail:${id}`;
+    const cacheKey = mediaDetailCacheKey(id);
 
     try {
       const result = await this.cacheService.getOrSetWithSingleflight(
@@ -80,7 +90,7 @@ export class MediaService {
         },
       );
 
-      if (!result) {
+      if (!result || !(await getPublicPlayableMediaIds(this.databaseHandle.db, [id])).length) {
         throw new NotFoundException("Media item not found");
       }
       return result;

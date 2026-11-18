@@ -74,6 +74,7 @@ describe("createLogger", () => {
         urls: [
           "https://s3.amazonaws.com/bucket/1.mp4?X-Amz-Signature=secretSigArray1",
           "https://s3.amazonaws.com/bucket/2.mp4?X-Amz-Credential=secretCredArray2",
+          "GET /v1/preview/eyJhbGciOiJIUzI1NiJ9.eyJwdXJwb3NlIjoibWVkaWEtcHJldmlldyJ9.signature/master.m3u8",
         ],
         circular: circularObj,
         err: errorWithSignature,
@@ -90,6 +91,7 @@ describe("createLogger", () => {
     expect(output).not.toContain("secretCredArray2");
     expect(output).not.toContain("SigInError123");
     expect(output).not.toContain("SigInMessageMsg");
+    expect(output).not.toContain("eyJhbGciOiJIUzI1NiJ9");
     expect(output).toContain("[Circular]");
   });
 });

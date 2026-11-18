@@ -1,7 +1,8 @@
-import { type DynamicModule, Module } from "@nestjs/common";
+import { type DynamicModule, Global, Module } from "@nestjs/common";
 import { API_CONFIG_TOKEN } from "../constants.js";
 import { StorageService } from "./storage.service.js";
 
+@Global()
 @Module({})
 export class StorageModule {
   static register(config: unknown): DynamicModule {

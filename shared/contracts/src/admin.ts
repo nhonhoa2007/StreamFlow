@@ -1,6 +1,11 @@
 import { z } from "zod";
 import { ArtistRoleSchema, MediaStatusSchema } from "./catalog.js";
 import { MediaTypeSchema } from "./media.js";
+import {
+  ModerationStatusSchema,
+  ProcessingStatusSchema,
+  PublicationStatusSchema,
+} from "./submission.js";
 import { TranscodeJobStatusResponseSchema } from "./transcode.js";
 
 const dateValue = z
@@ -15,6 +20,10 @@ export const AdminMediaRecordSchema = z.object({
   durationMs: z.number().int().nonnegative().nullable().optional(),
   albumId: z.string().uuid().nullable().optional(),
   status: MediaStatusSchema,
+  version: z.number().int().positive(),
+  processingStatus: ProcessingStatusSchema.optional(),
+  moderationStatus: ModerationStatusSchema.optional(),
+  publicationStatus: PublicationStatusSchema.optional(),
   publishedAt: dateValue.nullable().optional(),
   createdAt: dateValue,
   updatedAt: dateValue,

@@ -46,7 +46,11 @@ import {
   revokeSession,
 } from "../src/session-repository.js";
 import { createUser, findUserByEmail, findUserById } from "../src/user-repository.js";
-import { type TestDatabaseInstance, startTestDatabase } from "./test-helper.js";
+import {
+  type TestDatabaseInstance,
+  publishMediaFixture,
+  startTestDatabase,
+} from "./test-helper.js";
 
 describe("Database package integration tests", () => {
   let testDb: TestDatabaseInstance;
@@ -91,11 +95,21 @@ describe("Database package integration tests", () => {
     expect(audioRows).toHaveLength(5);
     expect(videoRows).toHaveLength(5);
 
-    // All seeded rows should be READY
-    expect(allRows.every((r) => r.status === "READY")).toBe(true);
+    // Seeded placeholders have no real media assets and must stay private drafts.
+    expect(
+      allRows.every(
+        (r) =>
+          r.status === "DRAFT" &&
+          r.processingStatus === "AWAITING_UPLOAD" &&
+          r.moderationStatus === "DRAFT" &&
+          r.publicationStatus === "UNPUBLISHED",
+      ),
+    ).toBe(true);
   });
 
   it("excludes DRAFT items and sorts READY items by created_at DESC, id DESC", async () => {
+    const existingRows = await dbHandle.db.select().from(mediaTable);
+    for (const row of existingRows) await publishMediaFixture(dbHandle.db, row.id);
     // Insert a draft item
     await dbHandle.db.insert(mediaTable).values({
       type: "AUDIO",
@@ -338,6 +352,7 @@ describe("Database package integration tests", () => {
           status: "READY",
         })
         .returning();
+      await publishMediaFixture(dbHandle.db, m.id);
 
       // 2. Add to favorites
       await dbHandle.db.insert(favoritesTable).values({
@@ -436,6 +451,7 @@ describe("Database package integration tests", () => {
           status: "READY",
         })
         .returning();
+      await publishMediaFixture(dbHandle.db, m1.id);
 
       const [m2] = await dbHandle.db
         .insert(mediaTable)
@@ -446,6 +462,7 @@ describe("Database package integration tests", () => {
           status: "READY",
         })
         .returning();
+      await publishMediaFixture(dbHandle.db, m2.id);
 
       // 2. Favorites Repository (idempotent add and remove)
       const added1 = await addFavorite(dbHandle.db, user.id, m1.id);
@@ -491,14 +508,14 @@ describe("Database package integration tests", () => {
         dbHandle.client,
         pl.id,
         user.id,
-        1, // expectedVersion
+        3, // expectedVersion after adding two items
         [item2.id, item1.id],
       );
-      expect(reorderRes.newVersion).toBe(2);
+      expect(reorderRes.newVersion).toBe(4);
 
       // Check detail after reorder: item2 is now at position 0, item1 at position 1
       const detailAfter = await getPlaylistDetail(dbHandle.db, pl.id, user.id);
-      expect(detailAfter?.version).toBe(2);
+      expect(detailAfter?.version).toBe(4);
       expect(detailAfter?.items[0].id).toBe(item2.id);
       expect(detailAfter?.items[0].position).toBe(0);
       expect(detailAfter?.items[1].id).toBe(item1.id);

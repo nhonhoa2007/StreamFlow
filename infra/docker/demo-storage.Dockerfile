@@ -1,0 +1,8 @@
+# Local demo storage. MinIO publishes these releases as source.
+FROM golang:1.24.8-bookworm AS build
+ENV CGO_ENABLED=0 GOBIN=/out
+RUN go install github.com/minio/minio@RELEASE.2025-10-15T17-29-55Z && \
+    go install github.com/minio/mc@RELEASE.2025-08-13T08-35-41Z
+
+FROM debian:bookworm-slim
+COPY --from=build /out/minio /out/mc /usr/local/bin/

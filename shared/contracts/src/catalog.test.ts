@@ -151,6 +151,7 @@ describe("Catalog & Admin Schemas", () => {
 
     it("validates admin update media payload including status change", () => {
       const update = {
+        expectedVersion: 1,
         title: "Updated Film",
         status: "READY" as const,
       };

@@ -1,13 +1,8 @@
 import {
-  type CompleteUploadResponse,
-  CompleteUploadResponseSchema,
   type ContinueItem,
   ContinueWatchingResponseSchema,
   type FavoriteItem,
   FavoriteListResponseSchema,
-  type InitUploadRequest,
-  type InitUploadResponse,
-  InitUploadResponseSchema,
   type MediaDetail,
   MediaDetailSchema,
   type PaginatedMediaResponse,
@@ -506,60 +501,6 @@ export async function toggleFavorite(
     return Boolean(data.favorited);
   } catch {
     return isFavorited;
-  }
-}
-
-export async function initUpload(
-  token: string,
-  payload: InitUploadRequest,
-  baseUrl?: string,
-): Promise<{ data?: InitUploadResponse; error?: string }> {
-  const apiHost = getApiBaseUrl(baseUrl);
-  try {
-    const res = await fetch(`${apiHost}/v1/admin/uploads/init`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify(payload),
-    });
-
-    const json = await res.json();
-    if (!res.ok) {
-      return { error: json.message || "Failed to initialize upload" };
-    }
-
-    const parsed = InitUploadResponseSchema.safeParse(json);
-    return parsed.success ? { data: parsed.data } : { error: "Invalid upload init response" };
-  } catch {
-    return { error: "Network error during upload initialization" };
-  }
-}
-
-export async function completeUpload(
-  token: string,
-  uploadId: string,
-  baseUrl?: string,
-): Promise<{ data?: CompleteUploadResponse; error?: string }> {
-  const apiHost = getApiBaseUrl(baseUrl);
-  try {
-    const res = await fetch(`${apiHost}/v1/admin/uploads/${uploadId}/complete`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
-    });
-
-    const json = await res.json();
-    if (!res.ok) {
-      return { error: json.message || "Failed to complete upload" };
-    }
-
-    const parsed = CompleteUploadResponseSchema.safeParse(json);
-    return parsed.success ? { data: parsed.data } : { error: "Invalid upload complete response" };
-  } catch {
-    return { error: "Network error during upload completion" };
   }
 }
 

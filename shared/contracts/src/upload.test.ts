@@ -53,7 +53,7 @@ describe("Upload Contracts", () => {
       expect(
         InitUploadRequestSchema.safeParse({
           filename: "huge.mp4",
-          expectedSize: 6 * 1024 * 1024 * 1024, // 6 GiB > 5 GiB
+          expectedSize: 2 * 1024 * 1024 * 1024, // 2 GiB > the 1 GiB schema ceiling
           mimeType: "video/mp4",
           type: "VIDEO",
           title: "Huge File",
@@ -91,6 +91,8 @@ describe("Upload Contracts", () => {
         assetId: "33333333-3333-3333-3333-333333333333",
         objectKey: "raw/media-1/key-123/video.mp4",
         sizeBytes: 524288000,
+        processingStatus: "QUEUED" as const,
+        processingRunId: "44444444-4444-4444-4444-444444444444",
       };
       expect(CompleteUploadResponseSchema.parse(resp)).toEqual(resp);
     });

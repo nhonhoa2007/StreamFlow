@@ -12,6 +12,7 @@ import {
   Post,
   Req,
 } from "@nestjs/common";
+import { ApiTags } from "@nestjs/swagger";
 import {
   AddPlaylistItemSchema,
   CreatePlaylistSchema,
@@ -20,9 +21,13 @@ import {
 } from "@streamflow/contracts";
 import type { FastifyRequest } from "fastify";
 import type { RequestUser } from "../auth/auth.guard.js";
+import { ApiAuthenticated, ApiEndpoint } from "../swagger/decorators.js";
+import * as api from "../swagger/schemas.js";
 import { PlaylistService } from "./playlist.service.js";
 
 @Controller("v1/playlists")
+@ApiTags("Playlists")
+@ApiAuthenticated()
 export class PlaylistController {
   constructor(
     @Inject(PlaylistService)
@@ -38,6 +43,12 @@ export class PlaylistController {
   }
 
   @Post()
+  @ApiEndpoint({
+    summary: "Create a playlist",
+    response: api.PlaylistSummarySchema,
+    body: api.CreatePlaylistSchema,
+    status: 201,
+  })
   async create(@Body() body: Record<string, unknown>, @Req() req: FastifyRequest) {
     const parsed = CreatePlaylistSchema.safeParse(body);
     if (!parsed.success) {
@@ -48,18 +59,25 @@ export class PlaylistController {
   }
 
   @Get()
+  @ApiEndpoint({ summary: "List your playlists", response: api.PlaylistSummarySchema.array() })
   async list(@Req() req: FastifyRequest) {
     const userId = this.getUserId(req);
     return this.playlistService.list(userId);
   }
 
   @Get(":id")
+  @ApiEndpoint({ summary: "Get a playlist and its items", response: api.PlaylistDetailSchema })
   async getDetail(@Param("id") id: string, @Req() req: FastifyRequest) {
     const userId = this.getUserId(req);
     return this.playlistService.getDetail(id, userId);
   }
 
   @Patch(":id")
+  @ApiEndpoint({
+    summary: "Update a playlist",
+    response: api.PlaylistSummarySchema,
+    body: api.UpdatePlaylistSchema,
+  })
   async update(
     @Param("id") id: string,
     @Body() body: Record<string, unknown>,
@@ -74,11 +92,18 @@ export class PlaylistController {
 
   @Delete(":id")
   @HttpCode(HttpStatus.OK)
+  @ApiEndpoint({ summary: "Delete a playlist", response: api.Deleted })
   async delete(@Param("id") id: string, @Req() req: FastifyRequest) {
     return this.playlistService.delete(id, this.getUserId(req));
   }
 
   @Post(":id/items")
+  @ApiEndpoint({
+    summary: "Add an item to a playlist",
+    response: api.PlaylistItem,
+    body: api.AddPlaylistItemSchema,
+    status: 201,
+  })
   async addItem(
     @Param("id") id: string,
     @Body() body: Record<string, unknown>,
@@ -94,6 +119,7 @@ export class PlaylistController {
 
   @Delete(":id/items/:itemId")
   @HttpCode(HttpStatus.OK)
+  @ApiEndpoint({ summary: "Remove a playlist item", response: api.Deleted })
   async removeItem(
     @Param("id") id: string,
     @Param("itemId") itemId: string,
@@ -104,6 +130,12 @@ export class PlaylistController {
   }
 
   @Patch(":id/items/reorder")
+  @ApiEndpoint({
+    summary: "Reorder playlist items",
+    response: api.PlaylistReordered,
+    body: api.ReorderPlaylistItemsSchema,
+    description: "Pass the current expectedVersion and item IDs; a stale version returns 409.",
+  })
   async reorder(
     @Param("id") id: string,
     @Body() body: Record<string, unknown>,

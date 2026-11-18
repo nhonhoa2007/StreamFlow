@@ -56,6 +56,9 @@ describe("Library & Favorites Integration Tests", () => {
         title: "Favorite Song",
         slug: "favorite-song",
         status: "READY",
+        processingStatus: "READY",
+        moderationStatus: "APPROVED",
+        publicationStatus: "PUBLISHED",
       })
       .returning();
     sampleMediaId = media.id;

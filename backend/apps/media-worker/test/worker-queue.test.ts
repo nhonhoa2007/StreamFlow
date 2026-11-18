@@ -1,3 +1,4 @@
+import { createCacheClient, mediaDetailCacheKey } from "@streamflow/cache";
 import {
   type DatabaseHandle,
   createDatabase,
@@ -7,7 +8,7 @@ import {
   transcodeJobsTable,
 } from "@streamflow/database";
 import { type TestDatabaseInstance, startTestDatabase } from "@streamflow/database/test-helper";
-import { Queue } from "bullmq";
+import { Queue, QueueEvents } from "bullmq";
 import { and, eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type TranscodeWorkerHandle, createTranscodeWorker } from "../src/worker.js";
@@ -31,7 +32,7 @@ describe("BullMQ Transcode Worker Integration Tests", () => {
     if (testDb) await testDb.cleanup();
   });
 
-  it("processes enqueued job and invokes pipeline runner", async () => {
+  it("processes an enqueued job and invalidates warmed public media caches", async () => {
     const queueName = `test-worker-${Date.now()}`;
     const redisUrl = new URL(testRedis.redisUrl);
     const queue = new Queue(queueName, {
@@ -41,6 +42,10 @@ describe("BullMQ Transcode Worker Integration Tests", () => {
         maxRetriesPerRequest: null,
       },
     });
+    const events = new QueueEvents(queueName, {
+      connection: { host: redisUrl.hostname, port: Number(redisUrl.port) },
+    });
+    const cache = createCacheClient(testRedis.redisUrl);
 
     const [media] = await dbHandle.db
       .insert(mediaTable)
@@ -77,11 +82,19 @@ describe("BullMQ Transcode Worker Integration Tests", () => {
     let workerHandle: TranscodeWorkerHandle | undefined;
 
     try {
+      const detailKey = mediaDetailCacheKey(media.id);
+      const catalogKey = "media:catalog:v4:all:all:20:first";
+      await cache.set(detailKey, { title: "Stale title" });
+      await cache.set(catalogKey, { items: [] });
+      expect(await cache.get(detailKey)).toEqual({ title: "Stale title" });
+      expect(await cache.get(catalogKey)).toEqual({ items: [] });
+      await events.waitUntilReady();
       workerHandle = createTranscodeWorker({
         redisUrl: testRedis.redisUrl,
         queueName,
         concurrency: 2,
         dbHandle,
+        cache,
         pipelineRunner: async (opts) => {
           expect(opts.jobId).toBe(job.id);
           executed = true;
@@ -89,7 +102,7 @@ describe("BullMQ Transcode Worker Integration Tests", () => {
         },
       });
 
-      await queue.add(
+      const enqueued = await queue.add(
         "transcode",
         {
           mediaId: media.id,
@@ -102,17 +115,13 @@ describe("BullMQ Transcode Worker Integration Tests", () => {
         },
       );
 
-      // Wait for job to process
-      let attempts = 0;
-      while (!executed && attempts < 50) {
-        await new Promise((r) => setTimeout(r, 100));
-        attempts++;
-      }
-
+      await enqueued.waitUntilFinished(events, 5000);
       expect(executed).toBe(true);
+      expect(await cache.get(detailKey)).toBeNull();
+      expect(await cache.get(catalogKey)).toBeNull();
     } finally {
       if (workerHandle) await workerHandle.close();
-      await queue.close();
+      await Promise.all([queue.close(), events.close(), cache.close()]);
     }
   });
 

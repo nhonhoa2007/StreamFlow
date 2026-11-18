@@ -160,6 +160,7 @@ export const AdminCreateMediaSchema = z.object({
 export type AdminCreateMedia = z.infer<typeof AdminCreateMediaSchema>;
 
 export const AdminUpdateMediaSchema = AdminCreateMediaSchema.partial().extend({
+  expectedVersion: z.number().int().positive(),
   status: MediaStatusSchema.optional(),
 });
 export type AdminUpdateMedia = z.infer<typeof AdminUpdateMediaSchema>;

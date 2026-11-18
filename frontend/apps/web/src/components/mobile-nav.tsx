@@ -1,6 +1,6 @@
 "use client";
 
-import { LogOut, Shield, UserRound, X } from "lucide-react";
+import { LogOut, Shield, UploadCloud, UserRound, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useRef } from "react";
@@ -60,6 +60,16 @@ export function MobileNav() {
           </h2>
           <p className="my-5 break-all text-sm text-sf-text-secondary">{user?.email}</p>
           <div className="flex flex-col gap-3">
+            {user && (
+              <Link
+                href="/my-uploads"
+                onClick={() => profileRef.current?.close()}
+                className="button-secondary"
+              >
+                <UploadCloud aria-hidden="true" size={17} />
+                My uploads
+              </Link>
+            )}
             {user?.role === "ADMIN" && (
               <Link
                 href="/admin"

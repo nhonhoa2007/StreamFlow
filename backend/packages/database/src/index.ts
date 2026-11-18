@@ -1,6 +1,7 @@
 export * from "./schema.js";
 export * from "./client.js";
 export * from "./media-repository.js";
+export * from "./media-availability.js";
 export * from "./catalog-repository.js";
 export * from "./user-repository.js";
 export * from "./session-repository.js";
@@ -13,3 +14,8 @@ export * from "./metadata-repository.js";
 export * from "./queries.js";
 export * from "./migrate.js";
 export * from "./seed.js";
+export * from "./media-visibility.js";
+export * from "./submission-repository.js";
+export * from "./media-task-repository.js";
+export * from "./upload-quota-repository.js";
+export * from "./review-repository.js";

@@ -1,6 +1,7 @@
 import type { FavoriteItem } from "@streamflow/contracts";
 import { and, desc, eq } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
+import { publicMediaPredicate } from "./media-visibility.js";
 import { favoritesTable, mediaTable } from "./schema.js";
 
 export async function addFavorite(
@@ -8,13 +9,21 @@ export async function addFavorite(
   userId: string,
   mediaId: string,
 ): Promise<boolean> {
-  const [inserted] = await db
-    .insert(favoritesTable)
-    .values({ userId, mediaId })
-    .onConflictDoNothing()
-    .returning();
-
-  return inserted !== undefined;
+  return db.transaction(async (tx) => {
+    const [media] = await tx
+      .select({ id: mediaTable.id })
+      .from(mediaTable)
+      .where(and(eq(mediaTable.id, mediaId), publicMediaPredicate()))
+      .limit(1)
+      .for("share");
+    if (!media) throw new Error("MEDIA_NOT_FOUND");
+    const [inserted] = await tx
+      .insert(favoritesTable)
+      .values({ userId, mediaId })
+      .onConflictDoNothing()
+      .returning({ mediaId: favoritesTable.mediaId });
+    return inserted !== undefined;
+  });
 }
 
 export async function removeFavorite(
@@ -49,7 +58,7 @@ export async function listFavorites(
     })
     .from(favoritesTable)
     .innerJoin(mediaTable, eq(favoritesTable.mediaId, mediaTable.id))
-    .where(and(eq(favoritesTable.userId, userId), eq(mediaTable.status, "READY")))
+    .where(and(eq(favoritesTable.userId, userId), publicMediaPredicate()))
     .orderBy(desc(favoritesTable.createdAt));
 
   return rows.map((r) => ({

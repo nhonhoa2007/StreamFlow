@@ -7,7 +7,11 @@ import {
   runMigrations,
   runSeed,
 } from "@streamflow/database";
-import { type TestDatabaseInstance, startTestDatabase } from "@streamflow/database/test-helper";
+import {
+  type TestDatabaseInstance,
+  publishMediaFixture,
+  startTestDatabase,
+} from "@streamflow/database/test-helper";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.module.js";
 
@@ -23,6 +27,22 @@ describe("API bootstrap, health and request logging integration tests", () => {
     await runMigrations(testDb.databaseUrl);
     await runSeed(testDb.databaseUrl);
     dbHandle = createDatabase(testDb.databaseUrl);
+    for (let index = 1; index <= 10; index += 1) {
+      const [media] = await dbHandle.db
+        .insert(mediaTable)
+        .values({
+          type: index % 2 === 0 ? "VIDEO" : "AUDIO",
+          title: `Approved fixture ${index}`,
+          slug: `approved-fixture-${index}`,
+          status: "READY",
+          processingStatus: "READY",
+          moderationStatus: "APPROVED",
+          publicationStatus: "PUBLISHED",
+          publishedAt: new Date(Date.now() + index),
+        })
+        .returning({ id: mediaTable.id });
+      await publishMediaFixture(dbHandle.db, media.id);
+    }
 
     app = await buildApp(
       {
@@ -187,7 +207,7 @@ describe("API bootstrap, health and request logging integration tests", () => {
 
       const response = await app.inject({
         method: "GET",
-        url: "/v1/media",
+        url: "/v1/media?limit=20",
       });
 
       expect(response.statusCode).toBe(200);
@@ -266,6 +286,7 @@ describe("API bootstrap, health and request logging integration tests", () => {
           NODE_ENV: "test",
           PORT: 3000,
           DATABASE_URL: "postgres://127.0.0.1:54399/streamflow_dummy",
+          REDIS_URL: "redis://127.0.0.1:54399",
           JWT_SECRET: defaultJwtSecret,
         },
         brokenHandle,
@@ -276,7 +297,7 @@ describe("API bootstrap, health and request logging integration tests", () => {
       try {
         const response = await brokenApp.inject({
           method: "GET",
-          url: "/v1/media",
+          url: "/v1/media?limit=17",
         });
 
         expect(response.statusCode).toBe(503);
@@ -307,6 +328,8 @@ describe("API bootstrap, health and request logging integration tests", () => {
       const prodApp = await buildApp(
         {
           NODE_ENV: "production",
+          STORAGE_ACCESS_KEY_ID: "fixture-access",
+          STORAGE_SECRET_ACCESS_KEY: "fixture-secret",
           PORT: 3000,
           DATABASE_URL: testDb.databaseUrl,
           JWT_SECRET: defaultJwtSecret,

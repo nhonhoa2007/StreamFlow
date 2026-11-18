@@ -1,6 +1,6 @@
 "use client";
 
-import { LogOut, Shield } from "lucide-react";
+import { LogOut, Shield, UploadCloud } from "lucide-react";
 import Link from "next/link";
 import { useAuth } from "../lib/auth-context";
 
@@ -38,6 +38,14 @@ export function UserMenu() {
           className="hidden text-xs text-sf-text-muted hover:text-white sm:block"
         >
           Profile
+        </Link>
+        <Link
+          href="/my-uploads"
+          aria-label="My uploads"
+          className="hidden min-h-11 items-center gap-1 rounded-lg px-2 text-xs text-sf-text-secondary hover:bg-white/5 hover:text-white lg:flex"
+        >
+          <UploadCloud aria-hidden="true" size={15} />
+          My uploads
         </Link>
         {user.role === "ADMIN" && (
           <Link

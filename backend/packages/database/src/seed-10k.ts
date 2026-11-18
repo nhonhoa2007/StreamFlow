@@ -26,13 +26,35 @@ function tryLoadEnv(): void {
   }
 }
 
-export async function runSeed10k(connectionString: string): Promise<void> {
+export function assertBenchmarkSeedTarget(
+  connectionString: string,
+  allowBenchmark: string | undefined,
+) {
+  if (allowBenchmark !== "1") {
+    throw new Error("Set ALLOW_10K_BENCHMARK_SEED=1 to run the synthetic benchmark seed");
+  }
+  const url = new URL(connectionString);
+  const databaseName = decodeURIComponent(url.pathname.replace(/^\//, ""));
+  if (
+    !databaseName.endsWith("_benchmark") ||
+    !["localhost", "127.0.0.1", "::1"].includes(url.hostname)
+  ) {
+    throw new Error(
+      "The 10k seed only runs against a local database whose name ends in _benchmark",
+    );
+  }
+}
+
+export async function runSeed10k(
+  connectionString: string,
+  allowBenchmark = process.env.ALLOW_10K_BENCHMARK_SEED,
+): Promise<void> {
+  assertBenchmarkSeedTarget(connectionString, allowBenchmark);
   const cleanedUrl = cleanConnectionString(connectionString);
   const client = postgres(cleanedUrl, { max: 1 });
   const db = drizzle(client);
 
   console.log("Seeding 10,000 synthetic media items...");
-  const baseTime = new Date("2026-01-01T00:00:00Z").getTime();
   const batchSize = 500;
 
   try {
@@ -40,14 +62,15 @@ export async function runSeed10k(connectionString: string): Promise<void> {
       const rows: (typeof mediaTable.$inferInsert)[] = [];
       for (let i = 0; i < batchSize; i++) {
         const index = batch * batchSize + i + 1;
-        const publishedAt = new Date(baseTime + index * 1000);
         rows.push({
           type: index % 2 === 0 ? "VIDEO" : "AUDIO",
           title: `Synthetic Media Item #${index.toString().padStart(5, "0")}`,
           slug: `synthetic-item-${index.toString().padStart(5, "0")}`,
-          status: "READY",
+          status: "DRAFT",
+          processingStatus: "AWAITING_UPLOAD",
+          moderationStatus: "DRAFT",
+          publicationStatus: "UNPUBLISHED",
           durationMs: 120000 + (index % 300) * 1000,
-          publishedAt,
         });
       }
       await db.insert(mediaTable).values(rows).onConflictDoNothing();
@@ -62,7 +85,7 @@ export async function runSeed10k(connectionString: string): Promise<void> {
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   tryLoadEnv();
   const url = process.env.DATABASE_URL || "postgres://postgres:postgres@localhost:5432/streamflow";
-  runSeed10k(url)
+  runSeed10k(url, process.env.ALLOW_10K_BENCHMARK_SEED)
     .then(() => process.exit(0))
     .catch((err) => {
       console.error("10k seed failed:", err);

@@ -1,5 +1,6 @@
 import "reflect-metadata";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
+import { PlaylistSummarySchema } from "@streamflow/contracts";
 import {
   type DatabaseHandle,
   createDatabase,
@@ -69,6 +70,9 @@ describe("Playlist Management & Ownership Integration Tests", () => {
         title: "Track One",
         slug: "track-one-pl",
         status: "READY",
+        processingStatus: "READY",
+        moderationStatus: "APPROVED",
+        publicationStatus: "PUBLISHED",
       })
       .returning();
     sampleMedia1Id = m1.id;
@@ -80,6 +84,9 @@ describe("Playlist Management & Ownership Integration Tests", () => {
         title: "Video Two",
         slug: "video-two-pl",
         status: "READY",
+        processingStatus: "READY",
+        moderationStatus: "APPROVED",
+        publicationStatus: "PUBLISHED",
       })
       .returning();
     sampleMedia2Id = m2.id;
@@ -119,6 +126,7 @@ describe("Playlist Management & Ownership Integration Tests", () => {
       expect(body.id).toBeDefined();
       expect(body.name).toBe("User A Playlist");
       expect(body.version).toBe(1);
+      expect(PlaylistSummarySchema.parse(body).itemCount).toBe(0);
       playlistId = body.id;
     });
 
@@ -180,7 +188,11 @@ describe("Playlist Management & Ownership Integration Tests", () => {
         payload: { name: "Updated Playlist", description: "Updated description" },
       });
       expect(update.statusCode).toBe(200);
-      expect(JSON.parse(update.body)).toMatchObject({ name: "Updated Playlist", version: 2 });
+      expect(PlaylistSummarySchema.parse(update.json())).toMatchObject({
+        name: "Updated Playlist",
+        version: 3,
+        itemCount: 1,
+      });
 
       const forbiddenUpdate = await app.inject({
         method: "PATCH",
@@ -310,6 +322,9 @@ describe("Playlist Management & Ownership Integration Tests", () => {
           title: "Track Three",
           slug: "track-three-pl",
           status: "READY",
+          processingStatus: "READY",
+          moderationStatus: "APPROVED",
+          publicationStatus: "PUBLISHED",
         })
         .returning();
       const it3 = await app.inject({
@@ -327,14 +342,14 @@ describe("Playlist Management & Ownership Integration Tests", () => {
         url: `/v1/playlists/${reorderPlaylistId}/items/reorder`,
         headers: { authorization: `Bearer ${userAToken}` },
         payload: {
-          expectedVersion: 1,
+          expectedVersion: 4,
           itemIds: [item3Id, item2Id, item1Id],
         },
       });
 
       expect(res.statusCode).toBe(200);
       const body = JSON.parse(res.body);
-      expect(body.newVersion).toBe(2);
+      expect(body.newVersion).toBe(5);
 
       // Verify positions
       const detailRes = await app.inject({
@@ -343,7 +358,7 @@ describe("Playlist Management & Ownership Integration Tests", () => {
         headers: { authorization: `Bearer ${userAToken}` },
       });
       const detail = JSON.parse(detailRes.body);
-      expect(detail.version).toBe(2);
+      expect(detail.version).toBe(5);
       expect(detail.items[0].id).toBe(item3Id);
       expect(detail.items[0].position).toBe(0);
       expect(detail.items[1].id).toBe(item2Id);
@@ -358,7 +373,7 @@ describe("Playlist Management & Ownership Integration Tests", () => {
         url: `/v1/playlists/${reorderPlaylistId}/items/reorder`,
         headers: { authorization: `Bearer ${userAToken}` },
         payload: {
-          expectedVersion: 1, // Stale! Current is 2
+          expectedVersion: 4, // Stale! Current is 5
           itemIds: [item1Id, item2Id, item3Id],
         },
       });
@@ -369,8 +384,8 @@ describe("Playlist Management & Ownership Integration Tests", () => {
     });
 
     it("Experiment 1: 20 concurrent reorder requests -> exactly 1 succeeds (200), 19 conflict (409)", async () => {
-      // Current version is 2
-      const targetVersion = 2;
+      // Current version is 5
+      const targetVersion = 5;
 
       // 20 concurrent requests with different order permutations
       const requests = Array.from({ length: 20 }, (_, idx) => {
@@ -395,7 +410,7 @@ describe("Playlist Management & Ownership Integration Tests", () => {
       expect(conflictCount).toBe(19);
 
       // Verify playlist final state invariants:
-      // 1. Version incremented by exactly 1 (from 2 to 3)
+      // 1. Version incremented by exactly 1 (from 5 to 6)
       // 2. Exactly 3 items remain
       // 3. Positions are contiguous 0, 1, 2
       const detailRes = await app.inject({
@@ -404,7 +419,7 @@ describe("Playlist Management & Ownership Integration Tests", () => {
         headers: { authorization: `Bearer ${userAToken}` },
       });
       const detail = JSON.parse(detailRes.body);
-      expect(detail.version).toBe(3);
+      expect(detail.version).toBe(6);
       expect(detail.items).toHaveLength(3);
       expect(detail.items.map((it: { position: number }) => it.position)).toEqual([0, 1, 2]);
     });

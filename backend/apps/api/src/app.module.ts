@@ -3,7 +3,7 @@ import fastifyRateLimit from "@fastify/rate-limit";
 import { type DynamicModule, Module, type Type } from "@nestjs/common";
 import { APP_GUARD, NestFactory } from "@nestjs/core";
 import { FastifyAdapter, type NestFastifyApplication } from "@nestjs/platform-fastify";
-import type { ApiEnv } from "@streamflow/config";
+import { type ApiEnv, LOCAL_PRIVATE_MEDIA_BUCKET } from "@streamflow/config";
 import type { DatabaseHandle } from "@streamflow/database";
 import { createLogger, validateOrGenerateRequestId } from "@streamflow/logger";
 import { AdminModule } from "./admin/admin.module.js";
@@ -20,7 +20,10 @@ import { MetricsModule } from "./metrics/metrics.module.js";
 import { PlaybackModule } from "./playback/playback.module.js";
 import { PlaylistModule } from "./playlist/playlist.module.js";
 import { QueueModule } from "./queue/queue.module.js";
+import { ReviewsModule } from "./reviews/reviews.module.js";
 import { StorageModule } from "./storage/storage.module.js";
+import { SubmissionsModule } from "./submissions/submissions.module.js";
+import { setupSwagger } from "./swagger/setup.js";
 import { UploadModule } from "./upload/upload.module.js";
 
 export { API_CONFIG_TOKEN };
@@ -41,6 +44,8 @@ export class AppModule {
       PlaybackModule.register(config, databaseHandle),
       StorageModule.register(config),
       UploadModule.register(config, databaseHandle),
+      SubmissionsModule.register(config, databaseHandle),
+      ReviewsModule.register(databaseHandle),
     ];
 
     if (config.NODE_ENV === "test" || config.ENABLE_EXPERIMENTS === "true") {
@@ -87,29 +92,44 @@ export async function buildApp(
     PORT: configInput.PORT ?? 3000,
     DATABASE_URL: configInput.DATABASE_URL,
     JWT_SECRET: configInput.JWT_SECRET,
+    API_PUBLIC_ORIGIN: configInput.API_PUBLIC_ORIGIN,
     REDIS_URL: configInput.REDIS_URL ?? "redis://127.0.0.1:6379",
     CACHE_TTL_SECONDS: configInput.CACHE_TTL_SECONDS ?? 60,
     TRANSCODE_QUEUE_NAME: configInput.TRANSCODE_QUEUE_NAME ?? "media-transcode-queue",
+    MEDIA_TASK_QUEUE_NAME: configInput.MEDIA_TASK_QUEUE_NAME ?? "media-task-queue",
     TRANSCODE_CONCURRENCY: configInput.TRANSCODE_CONCURRENCY ?? 2,
     TRANSCODE_MAX_ATTEMPTS: configInput.TRANSCODE_MAX_ATTEMPTS ?? 3,
+    UPLOAD_MAX_VIDEO_BYTES: configInput.UPLOAD_MAX_VIDEO_BYTES ?? 1_073_741_824,
+    UPLOAD_MAX_AUDIO_BYTES: configInput.UPLOAD_MAX_AUDIO_BYTES ?? 104_857_600,
+    UPLOAD_MAX_ACTIVE_PER_USER: configInput.UPLOAD_MAX_ACTIVE_PER_USER ?? 3,
+    UPLOAD_MAX_DAILY_BYTES: configInput.UPLOAD_MAX_DAILY_BYTES ?? 2_147_483_648,
+    UPLOAD_MAX_VIDEO_DURATION_SECONDS: configInput.UPLOAD_MAX_VIDEO_DURATION_SECONDS ?? 7_200,
+    UPLOAD_MAX_AUDIO_DURATION_SECONDS: configInput.UPLOAD_MAX_AUDIO_DURATION_SECONDS ?? 1_800,
+    PRIVATE_PREVIEW_TTL_SECONDS: configInput.PRIVATE_PREVIEW_TTL_SECONDS ?? 900,
     KAFKA_BROKERS: configInput.KAFKA_BROKERS ?? "127.0.0.1:9092",
     KAFKA_PLAYBACK_TOPIC: configInput.KAFKA_PLAYBACK_TOPIC ?? "media-playback-events",
     KAFKA_CONSUMER_GROUP: configInput.KAFKA_CONSUMER_GROUP ?? "streamflow-analytics-group",
     CORS_ORIGINS: configInput.CORS_ORIGINS,
     ENABLE_EXPERIMENTS: configInput.ENABLE_EXPERIMENTS,
+    ENABLE_SWAGGER: configInput.ENABLE_SWAGGER,
     STORAGE_PROVIDER: configInput.STORAGE_PROVIDER,
     STORAGE_ENDPOINT: configInput.STORAGE_ENDPOINT,
+    STORAGE_PUBLIC_ENDPOINT: configInput.STORAGE_PUBLIC_ENDPOINT,
     STORAGE_BUCKET_NAME: configInput.STORAGE_BUCKET_NAME,
+    STORAGE_PRIVATE_BUCKET_NAME:
+      configInput.STORAGE_PRIVATE_BUCKET_NAME ?? LOCAL_PRIVATE_MEDIA_BUCKET,
     STORAGE_ACCESS_KEY_ID: configInput.STORAGE_ACCESS_KEY_ID,
     STORAGE_SECRET_ACCESS_KEY: configInput.STORAGE_SECRET_ACCESS_KEY,
     STORAGE_PUBLIC_URL: configInput.STORAGE_PUBLIC_URL,
+    CLOUDFLARE_ZONE_ID: configInput.CLOUDFLARE_ZONE_ID,
+    CLOUDFLARE_API_TOKEN: configInput.CLOUDFLARE_API_TOKEN,
   };
 
   const logger = createLogger({
     level: config.NODE_ENV === "test" ? "silent" : "info",
   });
 
-  const adapter = new FastifyAdapter();
+  const adapter = new FastifyAdapter({ routerOptions: { maxParamLength: 2048 } });
   const fastifyInstance = adapter.getInstance();
 
   await fastifyInstance.register(fastifyCookie as never);
@@ -153,5 +173,6 @@ export async function buildApp(
     methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     credentials: true,
   });
+  setupSwagger(app, config);
   return app;
 }

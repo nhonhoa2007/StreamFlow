@@ -24,6 +24,22 @@ function database(resultRows: unknown[][]) {
   return { db: db as unknown as PostgresJsDatabase<Record<string, unknown>>, queries };
 }
 describe("catalog pagination", () => {
+  it("filters by a playable asset before selecting catalog and search pages", async () => {
+    const { db, queries } = database(rows);
+    await listMediaKeyset(db, { limit: 2 });
+    await searchMedia(db, { q: "Ocean", limit: 2 });
+    for (const query of [queries[0], queries[2]]) {
+      expect(query.text).toMatch(/exists\s*\(\s*select 1 from "media_assets"/i);
+      expect(query.text).toContain('"media_assets"."media_id" = "media"."id"');
+      expect(query.text).toContain('"media_assets"."storage_scope" = \'PUBLIC\'');
+      expect(query.text).toContain('"media_assets"."kind" = \'HLS_PLAYLIST\'');
+      expect(query.text).toContain('"media_assets"."object_key" like \'%/master.m3u8\'');
+      expect(query.text).toContain(
+        '"media_assets"."processing_run_id" is not distinct from "media"."processing_run_id"',
+      );
+    }
+  });
+
   it("uses the creation-time fallback consistently for READY items without publication time", async () => {
     const { db, queries } = database(rows);
     const page = await listMediaKeyset(db, { limit: 2 });

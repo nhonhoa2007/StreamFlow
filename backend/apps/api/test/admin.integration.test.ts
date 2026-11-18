@@ -24,6 +24,12 @@ describe("Admin Media Management Integration Tests", () => {
     testDb = await startTestDatabase();
     await runMigrations(testDb.databaseUrl);
     dbHandle = createDatabase(testDb.databaseUrl);
+    await dbHandle.client`
+      INSERT INTO users (id, email, password_hash, role)
+      VALUES ('22222222-2222-2222-2222-222222222222'::uuid, 'admin@test.com', 'hash', 'ADMIN'),
+             ('11111111-1111-1111-1111-111111111111'::uuid, 'user@test.com', 'hash', 'USER')
+      ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role
+    `;
 
     app = await buildApp(
       {
@@ -134,7 +140,7 @@ describe("Admin Media Management Integration Tests", () => {
   });
 
   describe("PATCH /v1/admin/media/:id", () => {
-    it("updates media status to READY and sets published_at timestamp", async () => {
+    it("updates draft metadata with a version check without publishing", async () => {
       const [media] = await dbHandle.client`
         SELECT id FROM media WHERE slug = 'admin-test-film'
       `;
@@ -146,28 +152,31 @@ describe("Admin Media Management Integration Tests", () => {
           authorization: `Bearer ${adminToken}`,
         },
         payload: {
-          status: "READY",
+          expectedVersion: 1,
           title: "Admin Test Film (Published)",
         },
       });
 
       expect(res.statusCode).toBe(200);
       const body = JSON.parse(res.body);
-      expect(body.status).toBe("READY");
+      expect(body.status).toBe("DRAFT");
       expect(body.title).toBe("Admin Test Film (Published)");
+      expect(body.version).toBe(2);
 
-      // Check DB published_at is set
-      const [dbMedia] = await dbHandle.client`
-        SELECT published_at FROM media WHERE id = ${media.id}::uuid
-      `;
-      expect(dbMedia.published_at).not.toBeNull();
+      const forbiddenPublish = await app.inject({
+        method: "PATCH",
+        url: `/v1/admin/media/${media.id}`,
+        headers: { authorization: `Bearer ${adminToken}` },
+        payload: { expectedVersion: 2, status: "READY" },
+      });
+      expect(forbiddenPublish.statusCode).toBe(400);
     });
   });
 
   describe("DELETE /v1/admin/media/:id", () => {
     it("deletes media item with ADMIN role", async () => {
       const [media] = await dbHandle.client`
-        SELECT id FROM media WHERE slug = 'admin-test-film'
+        SELECT id, version FROM media WHERE slug = 'admin-test-film'
       `;
 
       const res = await app.inject({
@@ -176,16 +185,18 @@ describe("Admin Media Management Integration Tests", () => {
         headers: {
           authorization: `Bearer ${adminToken}`,
         },
+        payload: { expectedVersion: media.version },
       });
 
       expect(res.statusCode).toBe(200);
       const body = JSON.parse(res.body);
-      expect(body.status).toBe("deleted");
+      expect(body.status).toBe("removal_queued");
 
       const inDb = await dbHandle.client`
-        SELECT id FROM media WHERE id = ${media.id}::uuid
+        SELECT id, deleted_at FROM media WHERE id = ${media.id}::uuid
       `;
-      expect(inDb).toHaveLength(0);
+      expect(inDb).toHaveLength(1);
+      expect(inDb[0].deleted_at).not.toBeNull();
     });
   });
 });

@@ -2,6 +2,7 @@ import type { PlaylistDetail, PlaylistItemDetail, PlaylistSummary } from "@strea
 import { and, asc, count, desc, eq, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import type postgres from "postgres";
+import { publicMediaPredicate } from "./media-visibility.js";
 import {
   type PlaylistItemSelect,
   type PlaylistSelect,
@@ -55,6 +56,7 @@ export async function deletePlaylist(
 export async function listPlaylistsForUser(
   db: PostgresJsDatabase<Record<string, unknown>>,
   ownerId: string,
+  playlistId?: string,
 ): Promise<PlaylistSummary[]> {
   const rows = await db
     .select({
@@ -65,11 +67,20 @@ export async function listPlaylistsForUser(
       version: playlistsTable.version,
       createdAt: playlistsTable.createdAt,
       updatedAt: playlistsTable.updatedAt,
-      itemCount: count(playlistItemsTable.id),
+      itemCount: count(mediaTable.id),
     })
     .from(playlistsTable)
     .leftJoin(playlistItemsTable, eq(playlistsTable.id, playlistItemsTable.playlistId))
-    .where(eq(playlistsTable.ownerId, ownerId))
+    .leftJoin(
+      mediaTable,
+      and(eq(mediaTable.id, playlistItemsTable.mediaId), publicMediaPredicate()),
+    )
+    .where(
+      and(
+        eq(playlistsTable.ownerId, ownerId),
+        playlistId ? eq(playlistsTable.id, playlistId) : undefined,
+      ),
+    )
     .groupBy(playlistsTable.id)
     .orderBy(desc(playlistsTable.updatedAt));
 
@@ -117,7 +128,7 @@ export async function getPlaylistDetail(
     })
     .from(playlistItemsTable)
     .innerJoin(mediaTable, eq(playlistItemsTable.mediaId, mediaTable.id))
-    .where(eq(playlistItemsTable.playlistId, playlistId))
+    .where(and(eq(playlistItemsTable.playlistId, playlistId), publicMediaPredicate()))
     .orderBy(asc(playlistItemsTable.position));
 
   return {
@@ -141,35 +152,41 @@ export async function addPlaylistItem(
   ownerId: string,
   mediaId: string,
 ): Promise<PlaylistItemSelect> {
-  // Verify ownership
-  const [playlist] = await db
-    .select({ id: playlistsTable.id })
-    .from(playlistsTable)
-    .where(and(eq(playlistsTable.id, playlistId), eq(playlistsTable.ownerId, ownerId)))
-    .limit(1);
+  return db.transaction(async (tx) => {
+    const playlistMatch = and(
+      eq(playlistsTable.id, playlistId),
+      eq(playlistsTable.ownerId, ownerId),
+    );
+    const [playlist] = await tx
+      .select({ id: playlistsTable.id })
+      .from(playlistsTable)
+      .where(playlistMatch)
+      .limit(1)
+      .for("update");
+    if (!playlist) throw new Error("PLAYLIST_NOT_FOUND");
 
-  if (!playlist) {
-    throw new Error("PLAYLIST_NOT_FOUND");
-  }
+    const [media] = await tx
+      .select({ id: mediaTable.id })
+      .from(mediaTable)
+      .where(and(eq(mediaTable.id, mediaId), publicMediaPredicate()))
+      .limit(1)
+      .for("share");
+    if (!media) throw new Error("MEDIA_NOT_FOUND");
 
-  // Get max position
-  const [maxPosRow] = await db
-    .select({ maxPos: sql<number>`COALESCE(MAX(${playlistItemsTable.position}), -1)` })
-    .from(playlistItemsTable)
-    .where(eq(playlistItemsTable.playlistId, playlistId));
-
-  const nextPos = (maxPosRow?.maxPos ?? -1) + 1;
-
-  const [item] = await db
-    .insert(playlistItemsTable)
-    .values({
-      playlistId,
-      mediaId,
-      position: nextPos,
-    })
-    .returning();
-
-  return item;
+    const [maxPosRow] = await tx
+      .select({ maxPos: sql<number>`COALESCE(MAX(${playlistItemsTable.position}), -1)` })
+      .from(playlistItemsTable)
+      .where(eq(playlistItemsTable.playlistId, playlistId));
+    const [item] = await tx
+      .insert(playlistItemsTable)
+      .values({ playlistId, mediaId, position: maxPosRow.maxPos + 1 })
+      .returning();
+    await tx
+      .update(playlistsTable)
+      .set({ version: sql`${playlistsTable.version} + 1`, updatedAt: new Date() })
+      .where(playlistMatch);
+    return item;
+  });
 }
 
 export async function removePlaylistItem(
@@ -178,22 +195,31 @@ export async function removePlaylistItem(
   ownerId: string,
   itemId: string,
 ): Promise<boolean> {
-  const [playlist] = await db
-    .select({ id: playlistsTable.id })
-    .from(playlistsTable)
-    .where(and(eq(playlistsTable.id, playlistId), eq(playlistsTable.ownerId, ownerId)))
-    .limit(1);
+  return db.transaction(async (tx) => {
+    const playlistMatch = and(
+      eq(playlistsTable.id, playlistId),
+      eq(playlistsTable.ownerId, ownerId),
+    );
+    const [playlist] = await tx
+      .select({ id: playlistsTable.id })
+      .from(playlistsTable)
+      .where(playlistMatch)
+      .limit(1)
+      .for("update");
+    if (!playlist) throw new Error("PLAYLIST_NOT_FOUND");
 
-  if (!playlist) {
-    throw new Error("PLAYLIST_NOT_FOUND");
-  }
+    const [deleted] = await tx
+      .delete(playlistItemsTable)
+      .where(and(eq(playlistItemsTable.playlistId, playlistId), eq(playlistItemsTable.id, itemId)))
+      .returning({ id: playlistItemsTable.id });
+    if (!deleted) return false;
 
-  const deleted = await db
-    .delete(playlistItemsTable)
-    .where(and(eq(playlistItemsTable.playlistId, playlistId), eq(playlistItemsTable.id, itemId)))
-    .returning();
-
-  return deleted.length > 0;
+    await tx
+      .update(playlistsTable)
+      .set({ version: sql`${playlistsTable.version} + 1`, updatedAt: new Date() })
+      .where(playlistMatch);
+    return true;
+  });
 }
 
 export async function reorderPlaylistItemsWithOCC(
@@ -229,12 +255,16 @@ export async function reorderPlaylistItemsWithOCC(
     const newVersion = updateRes[0].version as number;
 
     // 2. Validate all itemIds belong to this playlist
-    const currentItems = await sql<{ id: string }[]>`
-      SELECT id FROM playlist_items
-      WHERE playlist_id = ${playlistId}::uuid
+    const currentItems = await sql<{ id: string; position: number }[]>`
+      SELECT item.id, item.position
+      FROM playlist_items item JOIN media ON item.media_id = media.id
+      WHERE item.playlist_id = ${playlistId}::uuid
+        AND media.deleted_at IS NULL AND media.processing_status = 'READY'
+        AND media.moderation_status = 'APPROVED' AND media.publication_status = 'PUBLISHED'
+      ORDER BY item.position, item.id
     `;
 
-    if (currentItems.length !== itemIds.length) {
+    if (currentItems.length !== itemIds.length || new Set(itemIds).size !== itemIds.length) {
       throw new Error("INVALID_REORDER_ITEM_COUNT");
     }
 
@@ -249,7 +279,7 @@ export async function reorderPlaylistItemsWithOCC(
     for (let pos = 0; pos < itemIds.length; pos++) {
       await sql`
         UPDATE playlist_items
-        SET position = ${pos}
+        SET position = ${currentItems[pos].position}
         WHERE id = ${itemIds[pos]}::uuid AND playlist_id = ${playlistId}::uuid;
       `;
     }

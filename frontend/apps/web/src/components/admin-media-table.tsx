@@ -1,6 +1,6 @@
 "use client";
 import type { AdminMediaRecord, TranscodeJobStatusResponse } from "@streamflow/contracts";
-import { Pencil, Trash2, WandSparkles } from "lucide-react";
+import { Pencil, Trash2 } from "lucide-react";
 import { AdminJobStatus } from "./admin-job-status";
 export function AdminMediaTable({
   items,
@@ -50,48 +50,53 @@ export function AdminMediaTable({
         <p className="py-8 text-center text-sm text-sf-text-muted">No titles in this view.</p>
       ) : (
         <div className="space-y-3">
-          {shown.map((item) => (
-            <div
-              key={item.id}
-              className="flex flex-wrap items-center gap-3 border-t border-white/10 py-3"
-            >
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium">{item.title}</p>
-                <p className="text-xs text-sf-text-muted">
-                  {item.type} · {item.status} · {item.slug}
-                </p>
+          {shown.map((item) => {
+            const job = jobs[item.id];
+            const editable =
+              (!item.moderationStatus || ["DRAFT", "REJECTED"].includes(item.moderationStatus)) &&
+              (!item.processingStatus ||
+                ["AWAITING_UPLOAD", "READY", "FAILED"].includes(item.processingStatus));
+            const canRetry =
+              job?.status === "FAILED" &&
+              (!item.processingStatus || item.processingStatus === "FAILED") &&
+              item.moderationStatus !== "APPROVED";
+            return (
+              <div
+                key={item.id}
+                className="flex flex-wrap items-center gap-3 border-t border-white/10 py-3"
+              >
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium">{item.title}</p>
+                  <p className="text-xs text-sf-text-muted">
+                    {item.type} · {item.status} · {item.slug}
+                  </p>
+                </div>
+                <AdminJobStatus
+                  job={job}
+                  onRetry={canRetry ? () => onTranscode(item) : undefined}
+                  retrying={retryingId === item.id}
+                />
+                {editable && (
+                  <button
+                    type="button"
+                    onClick={() => onEdit(item)}
+                    className="p-2 text-sf-text-secondary"
+                    aria-label={`Edit ${item.title}`}
+                  >
+                    <Pencil size={15} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => onDelete(item)}
+                  className="p-2 text-rose-300"
+                  aria-label={`Delete ${item.title}`}
+                >
+                  <Trash2 size={15} />
+                </button>
               </div>
-              <AdminJobStatus
-                job={jobs[item.id]}
-                onRetry={() => onTranscode(item)}
-                retrying={retryingId === item.id}
-              />
-              <button
-                type="button"
-                onClick={() => onTranscode(item)}
-                className="p-2 text-sf-text-secondary"
-                aria-label={`Transcode ${item.title}`}
-              >
-                <WandSparkles size={15} />
-              </button>
-              <button
-                type="button"
-                onClick={() => onEdit(item)}
-                className="p-2 text-sf-text-secondary"
-                aria-label={`Edit ${item.title}`}
-              >
-                <Pencil size={15} />
-              </button>
-              <button
-                type="button"
-                onClick={() => onDelete(item)}
-                className="p-2 text-rose-300"
-                aria-label={`Delete ${item.title}`}
-              >
-                <Trash2 size={15} />
-              </button>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>

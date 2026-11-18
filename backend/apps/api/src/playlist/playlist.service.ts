@@ -31,24 +31,30 @@ export class PlaylistService {
     private readonly databaseHandle: DatabaseHandle,
   ) {}
 
-  async create(userId: string, data: CreatePlaylist) {
-    return createPlaylist(this.databaseHandle.db, {
+  async create(userId: string, data: CreatePlaylist): Promise<PlaylistSummary> {
+    const playlist = await createPlaylist(this.databaseHandle.db, {
       ownerId: userId,
       name: data.name,
       description: data.description,
     });
+    return {
+      ...playlist,
+      itemCount: 0,
+      createdAt: playlist.createdAt.toISOString(),
+      updatedAt: playlist.updatedAt.toISOString(),
+    };
   }
 
   async list(userId: string): Promise<PlaylistSummary[]> {
     return listPlaylistsForUser(this.databaseHandle.db, userId);
   }
 
-  async update(playlistId: string, userId: string, data: UpdatePlaylist) {
+  async update(playlistId: string, userId: string, data: UpdatePlaylist): Promise<PlaylistSummary> {
     const result = await updatePlaylist(this.databaseHandle.db, playlistId, userId, data);
-    if (!result) {
-      throw new NotFoundException("Playlist not found");
-    }
-    return result;
+    if (!result) throw new NotFoundException("Playlist not found");
+    const [playlist] = await listPlaylistsForUser(this.databaseHandle.db, userId, playlistId);
+    if (!playlist) throw new NotFoundException("Playlist not found");
+    return playlist;
   }
 
   async delete(playlistId: string, userId: string) {
@@ -75,6 +81,7 @@ export class PlaylistService {
       if (msg === "PLAYLIST_NOT_FOUND") {
         throw new NotFoundException("Playlist not found");
       }
+      if (msg === "MEDIA_NOT_FOUND") throw new NotFoundException("Media item not found");
       const code = (err as { code?: string })?.code;
       if (code === "23505") {
         throw new BadRequestException("Media item already in playlist");

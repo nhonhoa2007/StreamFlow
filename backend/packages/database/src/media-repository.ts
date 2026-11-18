@@ -1,13 +1,14 @@
 import type { MediaItem, MediaListQuery } from "@streamflow/contracts";
 import { and, desc, eq } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
+import { publicMediaPredicate } from "./media-visibility.js";
 import { mediaTable } from "./schema.js";
 
 export async function listReadyMedia(
   db: PostgresJsDatabase<Record<string, unknown>>,
   query: MediaListQuery,
 ): Promise<MediaItem[]> {
-  const conditions = [eq(mediaTable.status, "READY")];
+  const conditions = [publicMediaPredicate()];
 
   if (query.type) {
     conditions.push(eq(mediaTable.type, query.type));

@@ -1,20 +1,19 @@
 "use client";
 import type { AdminMediaRecord, TranscodeJobStatusResponse } from "@streamflow/contracts";
-import { ArrowLeft, ShieldCheck } from "lucide-react";
+import { ArrowLeft, ShieldCheck, UploadCloud } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import {
   deleteAdminMedia,
   fetchAdminMedia,
   fetchAdminTranscodeJobs,
-  triggerAdminTranscode,
   updateAdminMedia,
 } from "../lib/admin-api";
 import { useAuth } from "../lib/auth-context";
+import { retryMyProcessing } from "../lib/submissions-api";
 import { getAdminAccess } from "./admin-access";
 import { AdminMediaEditor } from "./admin-media-editor";
 import { AdminMediaTable } from "./admin-media-table";
-import { AdminUpload } from "./admin-upload";
 import { FeedbackState } from "./feedback-state";
 
 export function AdminWorkspace() {
@@ -80,7 +79,13 @@ export function AdminWorkspace() {
         ),
       );
       setSelected(undefined);
-    } else setError(result.error ?? "Unable to save changes.");
+    } else {
+      if (result.status === 409) {
+        setSelected(undefined);
+        await refresh();
+      }
+      setError(result.error ?? "Unable to save changes.");
+    }
   }
   async function remove(item: AdminMediaRecord) {
     if (
@@ -88,19 +93,31 @@ export function AdminWorkspace() {
       !window.confirm(`Delete “${item.title}”? It will disappear from the public catalog.`)
     )
       return;
-    const result = await deleteAdminMedia(accessToken, item.id);
+    const result = await deleteAdminMedia(accessToken, item.id, item.version);
     if (result.data) setItems((current) => current.filter((entry) => entry.id !== item.id));
-    else setError(result.error ?? "Unable to delete media.");
+    else {
+      if (result.status === 409) await refresh();
+      setError(result.error ?? "Unable to delete media.");
+    }
   }
   async function transcode(item: AdminMediaRecord) {
-    if (!accessToken) return;
+    if (!accessToken || retryingId) return;
     setRetryingId(item.id);
-    const result = await triggerAdminTranscode(accessToken, item.id);
-    setRetryingId(undefined);
+    const result = await retryMyProcessing({ token: accessToken }, item.id, item.version);
     if (result.data) {
+      const updated = result.data;
+      setItems((current) =>
+        current.map((entry) =>
+          entry.id === item.id ? { ...entry, processingStatus: updated.processingStatus } : entry,
+        ),
+      );
       const status = await fetchAdminTranscodeJobs(accessToken, item.id);
       setJobs((current) => ({ ...current, [item.id]: status.data?.[0] }));
-    } else setError(result.error ?? "Unable to queue transcode.");
+    } else {
+      if (result.status === 409) await refresh();
+      setError(result.error);
+    }
+    setRetryingId(undefined);
   }
   return (
     <div className="page-content">
@@ -110,11 +127,7 @@ export function AdminWorkspace() {
       >
         <ArrowLeft size={15} /> Back to discover
       </Link>
-      <p className="eyebrow mb-3">StreamFlow Studio</p>
-      <h1 className="page-title">Make room for your story.</h1>
-      <p className="mb-10 mt-4 text-sm text-sf-text-muted">
-        Add, review, and publish titles in your collection.
-      </p>
+      <h1 className="page-title mb-6">StreamFlow Studio</h1>
       {access === "loading" ? (
         <FeedbackState kind="loading" title="Opening your workspace" />
       ) : access !== "allowed" ? (
@@ -123,7 +136,7 @@ export function AdminWorkspace() {
           title={
             access === "sign-in" ? "Sign in to open Studio" : "This space is for administrators"
           }
-          message="An administrator account is required to upload and manage titles."
+          message="An administrator account is required to review uploads and manage the catalog."
           action={
             access === "sign-in" ? (
               <button type="button" onClick={openAuthModal} className="button-primary">
@@ -138,16 +151,13 @@ export function AdminWorkspace() {
         />
       ) : (
         <>
-          <div className="mb-8 grid items-start gap-8 xl:grid-cols-[minmax(0,1fr)_300px]">
-            <AdminUpload onUploadSuccess={refresh} />
-            <aside className="rounded-lg border border-white/10 bg-sf-surface p-6">
-              <ShieldCheck size={24} className="mb-5 text-sf-accent" />
-              <h2 className="font-semibold">A thoughtful collection.</h2>
-              <p className="mt-3 text-xs leading-6 text-sf-text-muted">
-                Files are saved as drafts before publication. Review each title before making it
-                public.
-              </p>
-            </aside>
+          <div className="mb-8 flex flex-wrap gap-3">
+            <Link href="/admin/reviews" className="button-primary">
+              <ShieldCheck aria-hidden="true" size={17} /> Review queue
+            </Link>
+            <Link href="/my-uploads" className="button-secondary">
+              <UploadCloud aria-hidden="true" size={17} /> My uploads
+            </Link>
           </div>
           {error && (
             <p

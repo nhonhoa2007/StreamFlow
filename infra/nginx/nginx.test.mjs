@@ -23,4 +23,8 @@ test("nginx configuration contains required upstream and proxy directives", () =
   // Passive failover
   assert.match(content, /proxy_next_upstream\s+error\s+timeout\s+http_502\s+http_503;/i);
   assert.match(content, /proxy_connect_timeout\s+2s;/i);
+  assert.match(
+    content,
+    /location \^~ \/v1\/preview\/\s*\{\s*access_log off;\s*error_log \/dev\/null;\s*proxy_pass http:\/\/api_cluster;/,
+  );
 });

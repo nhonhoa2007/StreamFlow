@@ -10,12 +10,13 @@ import {
 } from "@streamflow/database";
 import { type TestDatabaseInstance, startTestDatabase } from "@streamflow/database/test-helper";
 import { eq } from "drizzle-orm";
-import jwt from "jsonwebtoken";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "../src/app.module.js";
 import { type TestRedisInstance, startTestRedis } from "./redis-test-helper.js";
 
-describe("BullMQ Transcode Queue & Admin Endpoints Integration Tests", () => {
+import { createTestBearer } from "./bearer-test-helper.js";
+
+describe("Durable Media Queue & Admin Endpoints Integration Tests", () => {
   let testDb: TestDatabaseInstance;
   let testRedis: TestRedisInstance;
   let dbHandle: DatabaseHandle;
@@ -25,6 +26,7 @@ describe("BullMQ Transcode Queue & Admin Endpoints Integration Tests", () => {
   let adminToken: string;
   let mediaId: string;
   let sourceAssetId: string;
+  let jobId: string;
 
   beforeAll(async () => {
     testDb = await startTestDatabase();
@@ -45,11 +47,11 @@ describe("BullMQ Transcode Queue & Admin Endpoints Integration Tests", () => {
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
 
-    adminToken = jwt.sign(
-      { sub: "22222222-2222-2222-2222-222222222222", email: "admin@test.com", role: "ADMIN" },
-      jwtSecret,
-      { expiresIn: "1h" },
-    );
+    adminToken = await createTestBearer(dbHandle.db, jwtSecret, {
+      sub: "22222222-2222-2222-2222-222222222222",
+      email: "admin@test.com",
+      role: "ADMIN",
+    });
 
     // Seed test media item in DRAFT state
     const [media] = await dbHandle.db
@@ -59,6 +61,7 @@ describe("BullMQ Transcode Queue & Admin Endpoints Integration Tests", () => {
         title: "Test Queue Video",
         slug: "test-queue-video",
         status: "DRAFT",
+        processingStatus: "FAILED",
       })
       .returning();
     mediaId = media.id;
@@ -70,6 +73,9 @@ describe("BullMQ Transcode Queue & Admin Endpoints Integration Tests", () => {
         mediaId,
         kind: "SOURCE_VIDEO",
         objectKey: "uploads/test-video.mp4",
+        storageScope: "PRIVATE",
+        bucket: "stream-flow-private",
+        etag: "source-etag",
         sizeBytes: 10485760n,
         mimeType: "video/mp4",
       })
@@ -92,7 +98,7 @@ describe("BullMQ Transcode Queue & Admin Endpoints Integration Tests", () => {
     }
   });
 
-  it("POST /v1/admin/media/:id/transcode enqueues job and returns 202 with deterministic jobId", async () => {
+  it("POST /v1/admin/media/:id/transcode enqueues private-source processing", async () => {
     const res = await app.inject({
       method: "POST",
       url: `/v1/admin/media/${mediaId}/transcode`,
@@ -103,7 +109,8 @@ describe("BullMQ Transcode Queue & Admin Endpoints Integration Tests", () => {
 
     expect(res.statusCode).toBe(202);
     const body = JSON.parse(res.body);
-    expect(body.jobId).toBe(`transcode_${mediaId}_${sourceAssetId}_1`);
+    expect(body.jobId).toMatch(/^[0-9a-f-]{36}$/i);
+    jobId = body.jobId;
     expect(body.status).toBe("QUEUED");
 
     // Check database has exactly 1 job record
@@ -126,7 +133,7 @@ describe("BullMQ Transcode Queue & Admin Endpoints Integration Tests", () => {
 
     expect(res.statusCode).toBe(202);
     const body = JSON.parse(res.body);
-    expect(body.jobId).toBe(`transcode_${mediaId}_${sourceAssetId}_1`);
+    expect(body.jobId).toBe(jobId);
 
     // Verify DB still only has 1 record (no duplicate inserted)
     const jobs = await dbHandle.db
@@ -145,6 +152,7 @@ describe("BullMQ Transcode Queue & Admin Endpoints Integration Tests", () => {
         title: "Concurrent Race Media",
         slug: `concurrent-race-${Date.now()}`,
         status: "DRAFT",
+        processingStatus: "FAILED",
       })
       .returning();
 
@@ -154,6 +162,9 @@ describe("BullMQ Transcode Queue & Admin Endpoints Integration Tests", () => {
         mediaId: concurrentMedia.id,
         kind: "SOURCE_VIDEO",
         objectKey: "uploads/race.mp4",
+        storageScope: "PRIVATE",
+        bucket: "stream-flow-private",
+        etag: "race-source-etag",
         sizeBytes: 1000n,
         mimeType: "video/mp4",
       })
@@ -173,11 +184,13 @@ describe("BullMQ Transcode Queue & Admin Endpoints Integration Tests", () => {
     );
 
     // Assert ALL 10 responses return 202 Accepted, zero 500 errors
+    const ids: string[] = [];
     for (const res of responses) {
       expect(res.statusCode).toBe(202);
       const b = JSON.parse(res.body);
-      expect(b.jobId).toBe(`transcode_${concurrentMedia.id}_${concurrentAsset.id}_1`);
+      ids.push(b.jobId);
     }
+    expect(new Set(ids).size).toBe(1);
 
     // Assert exactly 1 DB record exists
     const jobs = await dbHandle.db
@@ -188,7 +201,7 @@ describe("BullMQ Transcode Queue & Admin Endpoints Integration Tests", () => {
   });
 
   it("GET /v1/admin/transcode-jobs/:id returns status and attempts", async () => {
-    const expectedJobId = `transcode_${mediaId}_${sourceAssetId}_1`;
+    const expectedJobId = jobId;
 
     const res = await app.inject({
       method: "GET",
@@ -219,6 +232,6 @@ describe("BullMQ Transcode Queue & Admin Endpoints Integration Tests", () => {
     const body = JSON.parse(res.body);
     expect(Array.isArray(body)).toBe(true);
     expect(body.length).toBe(1);
-    expect(body[0].jobId).toBe(`transcode_${mediaId}_${sourceAssetId}_1`);
+    expect(body[0].jobId).toBe(jobId);
   });
 });

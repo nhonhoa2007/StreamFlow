@@ -1,3 +1,4 @@
+import { type CacheHandle, invalidatePublicMediaCache } from "@streamflow/cache";
 import {
   type MetadataClassificationJobPayload,
   MetadataClassificationJobPayloadSchema,
@@ -22,6 +23,7 @@ export interface TranscodeWorkerOptions {
   queueName?: string;
   concurrency?: number;
   dbHandle: DatabaseHandle;
+  cache?: Pick<CacheHandle, "del" | "deleteByPattern">;
   workDir?: string;
   storage?: WorkerStorageConfig;
   registerSignals?: boolean;
@@ -102,6 +104,7 @@ export function createTranscodeWorker(options: TranscodeWorkerOptions): Transcod
 
       // Idempotency check: if already COMPLETED, skip
       if (jobRecord.status === "COMPLETED") {
+        if (options.cache) await invalidatePublicMediaCache(options.cache, mediaId);
         return { success: true, alreadyCompleted: true };
       }
 
@@ -110,13 +113,16 @@ export function createTranscodeWorker(options: TranscodeWorkerOptions): Transcod
         .update(transcodeJobsTable)
         .set({
           status: "PROCESSING",
+          progressPercent: 0,
+          errorMessage: null,
           attempts: (jobRecord.attempts || 0) + 1,
           updatedAt: new Date(),
         })
         .where(eq(transcodeJobsTable.id, jobRecord.id));
 
+      let result: TranscodePipelineResult;
       try {
-        const result = await pipelineRunner({
+        result = await pipelineRunner({
           dbHandle,
           jobId: jobRecord.id,
           sourceFilePath: sourceObjectKey,
@@ -131,8 +137,6 @@ export function createTranscodeWorker(options: TranscodeWorkerOptions): Transcod
           }
           throw new Error(result.error || "Transcode pipeline failed");
         }
-
-        return result;
       } catch (err: unknown) {
         const error = err as Error;
         const errorMessage = error?.message || "Transcode error";
@@ -160,6 +164,8 @@ export function createTranscodeWorker(options: TranscodeWorkerOptions): Transcod
 
         throw err;
       }
+      if (options.cache) await invalidatePublicMediaCache(options.cache, mediaId);
+      return result;
     },
     {
       connection: {

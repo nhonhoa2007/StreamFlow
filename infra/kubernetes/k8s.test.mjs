@@ -85,6 +85,10 @@ test("Kubernetes ingress, autoscaling, disruption budget, and kustomize bundle e
   assert.match(ingressContent, /tls:/);
   assert.match(ingressContent, /streamflow-api-service/);
   assert.match(ingressContent, /number:\s*80/);
+  assert.match(
+    ingressContent,
+    /name: streamflow-private-preview[\s\S]*?enable-access-log: "false"[\s\S]*?path: \/v1\/preview/,
+  );
 
   const hpaContent = fs.readFileSync(hpaPath, "utf-8");
   assert.match(hpaContent, /kind:\s*HorizontalPodAutoscaler/);

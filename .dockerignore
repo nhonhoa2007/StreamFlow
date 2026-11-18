@@ -12,3 +12,16 @@ coverage
 docs
 scripts
 *.log
+**/node_modules
+**/dist
+**/.next
+**/.turbo
+**/.pnpm-store
+.aws
+**/.aws
+.agents
+**/.agents
+.codex
+**/.codex
+**/.env
+**/.env.*

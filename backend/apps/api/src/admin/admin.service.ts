@@ -1,7 +1,20 @@
-import { BadRequestException, Inject, Injectable, NotFoundException } from "@nestjs/common";
-import type { AdminCreateMedia, AdminUpdateMedia } from "@streamflow/contracts";
-import { type DatabaseHandle, mediaArtistsTable, mediaTable } from "@streamflow/database";
-import { desc, eq } from "drizzle-orm";
+import {
+  BadRequestException,
+  ConflictException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
+import { invalidatePublicMediaCache } from "@streamflow/cache";
+import type { Actor, AdminCreateMedia, AdminUpdateMedia } from "@streamflow/contracts";
+import {
+  type DatabaseHandle,
+  SubmissionConflictError,
+  mediaArtistsTable,
+  mediaTable,
+  requestMediaDeletion,
+} from "@streamflow/database";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import { CacheService } from "../cache/cache.service.js";
 import { DATABASE_HANDLE_TOKEN } from "../constants.js";
 import { QueueService } from "../queue/queue.service.js";
@@ -17,35 +30,29 @@ export class AdminService {
     private readonly queueService: QueueService,
   ) {}
 
-  async create(data: AdminCreateMedia) {
-    const db = this.databaseHandle.db;
-
+  async create(actor: Actor, data: AdminCreateMedia) {
     try {
-      const [media] = await db
-        .insert(mediaTable)
-        .values({
-          type: data.type,
-          title: data.title,
-          slug: data.slug,
-          status: "DRAFT",
-          durationMs: data.durationMs,
-          albumId: data.albumId,
-        })
-        .returning();
+      return await this.databaseHandle.db.transaction(async (db) => {
+        const [media] = await db
+          .insert(mediaTable)
+          .values({
+            ownerId: actor.id,
+            type: data.type,
+            title: data.title,
+            slug: data.slug,
+            status: "DRAFT",
+            durationMs: data.durationMs,
+            albumId: data.albumId,
+          })
+          .returning();
 
-      if (data.artistIds && data.artistIds.length > 0) {
-        for (const a of data.artistIds) {
-          await db.insert(mediaArtistsTable).values({
-            mediaId: media.id,
-            artistId: a.artistId,
-            role: a.role,
-          });
+        if (data.artistIds?.length) {
+          await db
+            .insert(mediaArtistsTable)
+            .values(data.artistIds.map((artist) => ({ ...artist, mediaId: media.id })));
         }
-      }
-
-      await this.cacheService.deleteByPattern("media:catalog:*");
-
-      return media;
+        return media;
+      });
     } catch (err: unknown) {
       const code = (err as { code?: string })?.code;
       if (code === "23505") {
@@ -56,67 +63,95 @@ export class AdminService {
   }
 
   async list() {
-    return this.databaseHandle.db.select().from(mediaTable).orderBy(desc(mediaTable.createdAt));
+    return this.databaseHandle.db
+      .select()
+      .from(mediaTable)
+      .where(isNull(mediaTable.deletedAt))
+      .orderBy(desc(mediaTable.createdAt));
   }
 
   async update(id: string, data: AdminUpdateMedia) {
-    const db = this.databaseHandle.db;
+    const updated = await this.databaseHandle.db.transaction(async (db) => {
+      const [existing] = await db
+        .select()
+        .from(mediaTable)
+        .where(and(eq(mediaTable.id, id), isNull(mediaTable.deletedAt)))
+        .limit(1)
+        .for("update");
 
-    const [existing] = await db.select().from(mediaTable).where(eq(mediaTable.id, id)).limit(1);
-
-    if (!existing) {
-      throw new NotFoundException("Media item not found");
-    }
-
-    const updateValues: Partial<typeof mediaTable.$inferInsert> = {
-      updatedAt: new Date(),
-    };
-
-    if (data.type !== undefined) updateValues.type = data.type;
-    if (data.title !== undefined) updateValues.title = data.title;
-    if (data.slug !== undefined) updateValues.slug = data.slug;
-    if (data.durationMs !== undefined) updateValues.durationMs = data.durationMs;
-    if (data.albumId !== undefined) updateValues.albumId = data.albumId;
-
-    if (data.status !== undefined) {
-      updateValues.status = data.status;
-      if (data.status === "READY" && !existing.publishedAt) {
-        updateValues.publishedAt = new Date();
+      if (!existing) {
+        throw new NotFoundException("Media item not found");
       }
-    }
-
-    const [updated] = await db
-      .update(mediaTable)
-      .set(updateValues)
-      .where(eq(mediaTable.id, id))
-      .returning();
-
-    if (data.artistIds) {
-      await db.delete(mediaArtistsTable).where(eq(mediaArtistsTable.mediaId, id));
-      for (const a of data.artistIds) {
-        await db.insert(mediaArtistsTable).values({
-          mediaId: id,
-          artistId: a.artistId,
-          role: a.role,
-        });
+      if (existing.version !== data.expectedVersion)
+        throw new ConflictException("Media version is stale");
+      if (
+        !(["DRAFT", "REJECTED"] as string[]).includes(existing.moderationStatus) ||
+        !(["AWAITING_UPLOAD", "FAILED", "READY"] as string[]).includes(existing.processingStatus)
+      ) {
+        throw new ConflictException("Media metadata is locked while processing or after review");
       }
-    }
 
-    // Invalidate cached detail and catalog
-    await this.cacheService.del(`media:detail:${id}`);
-    await this.cacheService.deleteByPattern("media:catalog:*");
+      if (
+        existing.processingRunId &&
+        ((data.type !== undefined && data.type !== existing.type) ||
+          (data.durationMs !== undefined && data.durationMs !== existing.durationMs))
+      ) {
+        throw new ConflictException("Media type and duration are set by the verified upload");
+      }
 
+      const updateValues: Partial<typeof mediaTable.$inferInsert> = {
+        updatedAt: new Date(),
+      };
+
+      if (data.type !== undefined) updateValues.type = data.type;
+      if (data.title !== undefined) updateValues.title = data.title;
+      if (data.slug !== undefined) updateValues.slug = data.slug;
+      if (data.durationMs !== undefined) updateValues.durationMs = data.durationMs;
+      if (data.albumId !== undefined) updateValues.albumId = data.albumId;
+
+      if (data.status !== undefined) {
+        if (data.status === "READY")
+          throw new BadRequestException(
+            "Media must be approved and published through the review workflow",
+          );
+        updateValues.status = data.status;
+      }
+      updateValues.version = existing.version + 1;
+
+      const [updated] = await db
+        .update(mediaTable)
+        .set(updateValues)
+        .where(and(eq(mediaTable.id, id), eq(mediaTable.version, data.expectedVersion)))
+        .returning();
+      if (!updated) throw new ConflictException("Media version is stale");
+
+      if (data.artistIds) {
+        await db.delete(mediaArtistsTable).where(eq(mediaArtistsTable.mediaId, id));
+        if (data.artistIds.length) {
+          await db
+            .insert(mediaArtistsTable)
+            .values(data.artistIds.map((artist) => ({ ...artist, mediaId: id })));
+        }
+      }
+      return updated;
+    });
+
+    await invalidatePublicMediaCache(this.cacheService, id);
     return updated;
   }
 
-  async delete(id: string) {
-    const db = this.databaseHandle.db;
-    await db.delete(mediaTable).where(eq(mediaTable.id, id));
+  async delete(actor: Actor, id: string, expectedVersion: number) {
+    try {
+      await requestMediaDeletion(this.databaseHandle, actor, { mediaId: id, expectedVersion });
+    } catch (error) {
+      if (error instanceof SubmissionConflictError) throw new ConflictException(error.message);
+      if (error instanceof Error && error.message === "Submission not found")
+        throw new NotFoundException("Media item not found");
+      throw error;
+    }
+    await invalidatePublicMediaCache(this.cacheService, id);
 
-    await this.cacheService.del(`media:detail:${id}`);
-    await this.cacheService.deleteByPattern("media:catalog:*");
-
-    return { status: "deleted" };
+    return { status: "removal_queued" };
   }
 
   async triggerTranscode(mediaId: string, profileVersion = 1) {

@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { MediaTypeSchema } from "./media.js";
 
 export const TranscodeStatusSchema = z.enum(["QUEUED", "PROCESSING", "COMPLETED", "FAILED"]);
 export type TranscodeStatus = z.infer<typeof TranscodeStatusSchema>;
@@ -28,14 +27,29 @@ export const RenditionProfileSchema = z.object({
 });
 export type RenditionProfile = z.infer<typeof RenditionProfileSchema>;
 
-export const PlaybackManifestResponseSchema = z.object({
+const PlaybackManifestMetadataSchema = z.object({
   mediaId: z.string().uuid(),
-  type: MediaTypeSchema,
   title: z.string(),
-  masterPlaylistUrl: z.string().url(),
   thumbnailUrl: z.string().url().optional(),
-  sourceUrl: z.string().url().optional(),
   subtitleUrl: z.string().url().optional(),
   renditions: z.array(RenditionProfileSchema),
 });
+export const PlaybackManifestResponseSchema = z
+  .discriminatedUnion("type", [
+    PlaybackManifestMetadataSchema.extend({
+      type: z.literal("AUDIO"),
+      sourceUrl: z.string().url().optional(),
+      renditions: z.undefined().optional(),
+      masterPlaylistUrl: z.string().url().optional(),
+    }),
+    PlaybackManifestMetadataSchema.extend({
+      type: z.literal("VIDEO"),
+      masterPlaylistUrl: z.string().url(),
+      sourceUrl: z.undefined().optional(),
+    }),
+  ])
+  .refine(
+    (manifest) => Boolean(manifest.masterPlaylistUrl || manifest.sourceUrl),
+    "A playable source is required",
+  );
 export type PlaybackManifestResponse = z.infer<typeof PlaybackManifestResponseSchema>;
