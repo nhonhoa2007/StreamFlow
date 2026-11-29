@@ -3,6 +3,8 @@
 ## Git & Commits
 - Follow Conventional Commits format in English (e.g., `feat: ...`, `fix: ...`, `chore: ...`).
 - Never include `Co-Authored-By`, `Generated with Codex`, or any AI attribution trailers/footers in git commit messages or pull requests.
+- After completing and verifying each logical change, create a Conventional Commit and push it to the configured GitHub upstream without asking for another confirmation, unless the user explicitly says otherwise.
+- Keep unrelated or unfinished work out of automatic commits, and report commit or push failures without claiming success.
 
 ## Multi-Agent Workflow
 - Always spawn subagents with `model: "gpt-6.1-sol"` and `reasoning_effort: "xhigh"`. Set `fork_turns: "none"` and provide the necessary task context explicitly so these overrides are honored.
