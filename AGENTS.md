@@ -5,6 +5,7 @@
 - Never include `Co-Authored-By`, `Generated with Codex`, or any AI attribution trailers/footers in git commit messages or pull requests.
 
 ## Multi-Agent Workflow
+- Always spawn subagents with `model: "gpt-6.1-sol"` and `reasoning_effort: "xhigh"`. Set `fork_turns: "none"` and provide the necessary task context explicitly so these overrides are honored.
 - Proactively delegate independent work to subagents when doing so can improve speed or review quality. Handle small, localized tasks directly.
 - Normally use up to three subagents in parallel, with the main agent coordinating the work.
 - For repository-wide investigations, prefer separate backend, frontend, and infrastructure scopes. Adapt the split to the actual task.
