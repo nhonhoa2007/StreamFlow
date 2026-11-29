@@ -2,6 +2,8 @@
 
 The current scope is **local acceptance only**, as requested by the project owner. Use the isolated demo and synthetic accounts for the P0–P2 expansion through migration `0014`. Remote staging deployment, public traffic and a real-user recommendation cohort remain future work. The later sections preserve their concrete release procedure without requiring remote access for local completion. [Expansion roadmap](../streamflow-expansion-roadmap.md) · [P0 evidence and limitations](../experiments/014-p0-staging-capacity.md) · [Recommendation behavior](homepage-recommendations.md)
 
+Hosted verification subsequently completed: [CI run 46254226320](https://github.com/nhonhoa2007/StreamFlow/actions/runs/46254226320) succeeded for `6b87e9664c47ad2900a811075c8165d5a43a0d2a` with zero annotations. This records application verification for that revision. Target-environment acceptance and real-user cohorts remain deferred. No new capacity run was performed; the highest measured load remains 1,000 simulated HTTP viewers for sixty minutes on 2026-11-19.
+
 ## Complete the local acceptance
 
 Use Node.js 22+, pnpm, Docker Compose, FFmpeg/ffprobe, curl and Chromium. The demo uses loopback ports `13000`, `13001`, `15432`, `16379` and `19000` with its own PostgreSQL, Redis and object-store volumes. Confirm those ports are free or owned by this acceptance run before starting; do not stop another stack to free them. The existing `streamflow-stage-b-load` stack is separate and is not the target of these commands.
@@ -24,7 +26,7 @@ The 100% share applies only to this local synthetic run. The default demo does n
 
 For manual review, start `make demo` in a separate terminal after browser runs have stopped. Open `http://127.0.0.1:13001`; verify the feature checklist and record results against `http://127.0.0.1:13000`. Stop that demo's application processes with Ctrl-C. Once no acceptance process is using the demo services, `make demo-down` removes **only** demo containers/networks and preserves its volumes. Do not run `down -v`, alter the load-stack database or recreate its gateway during this acceptance.
 
-Record the current SHA plus whether the working tree differs, date/browser, exact commands, pass/fail/skip counts and any externally dependent cases. Keep hosted CI, real-environment capacity/SLO, backups and real-user retention labelled unverified until they actually run. The procedure below is preparation for a later deployment, not a local completion requirement.
+Record the current SHA plus whether the working tree differs, date/browser, exact commands, pass/fail/skip counts and any externally dependent cases. Link hosted CI to the revision it verifies; later source changes require their own CI evidence. Keep real-environment capacity/SLO, backups and real-user retention labelled unverified until they actually run. The procedure below is preparation for a later deployment, not a local completion requirement.
 
 ## Future target and access dependencies
 

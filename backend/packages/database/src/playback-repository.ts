@@ -231,7 +231,7 @@ export async function listPlaybackHistory(
     })
     .from(playbackProgressTable)
     .innerJoin(mediaTable, eq(playbackProgressTable.mediaId, mediaTable.id))
-    .where(and(eq(playbackProgressTable.userId, userId), eq(mediaTable.status, "READY")))
+    .where(and(eq(playbackProgressTable.userId, userId), publicMediaPredicate()))
     .orderBy(desc(playbackProgressTable.updatedAt))
     .limit(Math.min(Math.max(limit, 1), 100));
 

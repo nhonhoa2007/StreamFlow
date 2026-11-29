@@ -1,0 +1,115 @@
+{
+  "date": "2026-11-29",
+  "timezone": "Asia/Ho_Chi_Minh",
+  "source": "6b87e9664c47ad2900a811075c8165d5a43a0d2a",
+  "sourceIncludesWorkingTree": true,
+  "environment": {
+    "web": "http://127.0.0.1:13001",
+    "api": "http://127.0.0.1:13000",
+    "browser": "Chromium",
+    "playwright": "1.65.0",
+    "accounts": "synthetic",
+    "media": "generated local uploads; external KKPhim smoke separately"
+  },
+  "checks": [
+    {
+      "command": "pnpm test --force --concurrency=1 -- --maxWorkers=3",
+      "result": "passed",
+      "passed": 685,
+      "skipped": 4,
+      "tasks": 17
+    },
+    {
+      "command": "STORAGE_TEST_ENDPOINT=http://127.0.0.1:19000 pnpm --filter @streamflow/storage exec vitest run test/storage.integration.test.ts --maxWorkers=1",
+      "result": "passed",
+      "passed": 3,
+      "skipped": 0,
+      "credentialSource": "documented isolated demo fixture"
+    },
+    {
+      "command": "STORAGE_TEST_ENDPOINT=http://127.0.0.1:19000 pnpm --filter @streamflow/api exec vitest run test/media-moderation.e2e.test.ts --maxWorkers=1",
+      "result": "passed",
+      "passed": 1,
+      "skipped": 0,
+      "credentialSource": "documented isolated demo fixture"
+    },
+    {
+      "command": "pnpm --filter @streamflow/web test:e2e",
+      "result": "passed",
+      "passed": 37,
+      "skipped": 3,
+      "elapsed": "1.9m"
+    },
+    {
+      "command": "STREAMFLOW_KKPHIM_LIVE=1 RECOMMENDATIONS_ENABLED=true RECOMMENDATIONS_ROLLOUT_PERCENT=100 pnpm --filter @streamflow/web exec playwright test trending.e2e.ts kkphim-live.e2e.ts --grep 'real-stack|saves KKPhim movies|plays real KKPhim HLS' --workers=1",
+      "result": "passed",
+      "passed": 4,
+      "skipped": 0,
+      "elapsed": "43.7s",
+      "overlap": "fallback telemetry case also appears in the default browser run"
+    },
+    {
+      "command": "pnpm build --force",
+      "result": "passed",
+      "tasks": 11
+    },
+    {
+      "command": "pnpm typecheck --force",
+      "result": "passed",
+      "tasks": 17
+    },
+    {
+      "command": "pnpm check",
+      "result": "passed"
+    },
+    {
+      "command": "node --test scripts/acceptance.test.mjs scripts/check-layout.test.mjs",
+      "result": "passed",
+      "passed": 19
+    },
+    {
+      "command": "git diff --check",
+      "result": "passed"
+    }
+  ],
+  "regressions": {
+    "historyLifecycle": {
+      "original": "6 failed, 8 filtered",
+      "fixed": "9 History cases passed, 5 filtered; full library file 14 passed"
+    },
+    "obsoleteHistoryResponse": {
+      "original": "late old-account response replaced current-account titles with an empty/error view",
+      "fixed": "both current-account timing cases passed in full browser suite",
+      "rawOtherAccountDisclosure": "not demonstrated; BrowserSession already rejects obsolete generations"
+    }
+  },
+  "liveKkphim": {
+    "slug": "ke-hoach-cua-quy-du-phan-2",
+    "title": "Kế Hoạch Của Quỷ Dữ (Phần 2)",
+    "initialEpisodeSlug": "tap-01",
+    "initialEpisodeName": "Tập 01",
+    "servers": ["Vietsub", "Thuyết Minh"],
+    "verified": [
+      "saved account isolation and episode/position resume",
+      "HLS playback advances",
+      "episode and server replacement stops old player",
+      "injected HLS failure opens working embed fallback"
+    ],
+    "limitation": "single provider title and observation window; does not certify provider availability or all episode mappings"
+  },
+  "preservation": {
+    "stageBContainers": 10,
+    "identitiesAndStartTimesUnchanged": true
+  },
+  "hostedCi": {
+    "revision": "6b87e9664c47ad2900a811075c8165d5a43a0d2a",
+    "runId": 46254226320,
+    "result": "success",
+    "annotations": 0,
+    "scope": "historical committed revision; current working-tree changes not pushed"
+  },
+  "coveragePercent": "not measured",
+  "targetDeployment": "not performed",
+  "realUserCohort": "not enabled",
+  "capacity": "no new measurement"
+}

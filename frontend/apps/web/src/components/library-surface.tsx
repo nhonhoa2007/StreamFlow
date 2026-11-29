@@ -16,18 +16,24 @@ export function LibrarySurface() {
   const { favorites, loading, error, toggle, refresh } = useLibrary();
   const { play } = usePlayback();
   const router = useRouter();
-  const [history, setHistory] = useState<Awaited<ReturnType<typeof fetchHistory>>["items"]>([]);
-  const [historyError, setHistoryError] = useState<string>();
+  const userId = user?.id;
+  const [historyResult, setHistoryResult] = useState<
+    (Awaited<ReturnType<typeof fetchHistory>> & { userId: string }) | undefined
+  >();
   useEffect(() => {
-    if (!user || !accessToken) {
-      setHistory([]);
-      return;
-    }
+    setHistoryResult(undefined);
+    if (!userId || !accessToken) return;
+    let active = true;
     void fetchHistory(accessToken).then((result) => {
-      setHistory(result.items);
-      setHistoryError(result.error);
+      if (active) setHistoryResult({ ...result, userId });
     });
-  }, [user, accessToken]);
+    return () => {
+      active = false;
+    };
+  }, [userId, accessToken]);
+  const currentHistory = historyResult?.userId === userId ? historyResult : undefined;
+  const history = currentHistory?.items ?? [];
+  const historyError = currentHistory?.error;
   return (
     <div className="page-content">
       <div className="flex flex-wrap items-end justify-between gap-4">

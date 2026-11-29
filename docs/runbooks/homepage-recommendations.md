@@ -21,13 +21,15 @@ For the full expansion release, migration order through `0014`, actual-environme
 
 Control accounts receive the existing trending/recent baseline without reading a preference profile. Treatment accounts with no usable labels return `no_signals`; profiles with no eligible candidates return `no_matches`. Both use the same public fallback as control. With the experiment off, authenticated accounts receive ordinary discovery with `experiment=off` and no trial request count.
 
-For local validation, use synthetic accounts and generated media on the isolated demo. The default browser suite verifies the disabled pilot and fixture-backed personalized UI. To exercise actual request/conversion writes for a new account's treatment fallback, run:
+For local validation, use synthetic accounts and generated media on the isolated demo. The default browser suite verifies the disabled pilot and fixture-backed personalized UI. To exercise actual request/conversion writes for a new account's treatment fallback and distinct personalized feeds from synthetic favorite/history signals, run:
 
 ```bash
 RECOMMENDATIONS_ENABLED=true RECOMMENDATIONS_ROLLOUT_PERCENT=100 \
   pnpm --filter @streamflow/web exec playwright test trending.e2e.ts --grep real-stack --workers=1
 make demo-down
 ```
+
+The opt-in browser run also uploads, approves and publishes four short generated audio fixtures. It assigns unique classification labels only to those newly created titles in the fixed loopback demo database; favorite/history signals, recommendation responses, HLS playback and removal use real APIs. All created titles receive removal requests in cleanup. This case requires the isolated demo and must not be pointed at a shared deployment. [Experiment 020](../experiments/020-website-acceptance-and-history.md) records its result.
 
 Database and HTTP integration tests prove distinct recommendations for accounts with different profiles, bounds, current media visibility and authorization. The local demo omits Kafka/analytics, so its fallback normally uses recent publications.
 

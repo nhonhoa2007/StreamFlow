@@ -1,9 +1,11 @@
 import "reflect-metadata";
+import { randomUUID } from "node:crypto";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import {
   type DatabaseHandle,
   createDatabase,
   mediaTable,
+  playbackProgressTable,
   runMigrations,
 } from "@streamflow/database";
 import { type TestDatabaseInstance, startTestDatabase } from "@streamflow/database/test-helper";
@@ -19,10 +21,7 @@ describe("Library & Favorites Integration Tests", () => {
   const jwtSecret = "super-secret-jwt-key-with-at-least-32-chars!!";
   let userToken: string;
   let userId: string;
-  let otherUserToken: string;
-  let otherUserId: string;
   let sampleMediaId: string;
-  let otherMediaId: string;
 
   beforeAll(async () => {
     testDb = await startTestDatabase();
@@ -52,18 +51,6 @@ describe("Library & Favorites Integration Tests", () => {
       ON CONFLICT DO NOTHING;
     `;
 
-    otherUserId = "44444444-4444-4444-4444-444444444444";
-    otherUserToken = jwt.sign(
-      { sub: otherUserId, email: "other_user@test.com", role: "USER" },
-      jwtSecret,
-      { expiresIn: "1h" },
-    );
-    await dbHandle.client`
-      INSERT INTO users (id, email, password_hash, role)
-      VALUES (${otherUserId}::uuid, 'other_user@test.com', 'hash', 'USER')
-      ON CONFLICT DO NOTHING;
-    `;
-
     const [media] = await dbHandle.db
       .insert(mediaTable)
       .values({
@@ -77,20 +64,6 @@ describe("Library & Favorites Integration Tests", () => {
       })
       .returning();
     sampleMediaId = media.id;
-
-    const [otherMedia] = await dbHandle.db
-      .insert(mediaTable)
-      .values({
-        type: "AUDIO",
-        title: "Other User Song",
-        slug: "other-user-song",
-        status: "READY",
-        processingStatus: "READY",
-        moderationStatus: "APPROVED",
-        publicationStatus: "PUBLISHED",
-      })
-      .returning();
-    otherMediaId = otherMedia.id;
   }, 20000);
 
   afterAll(async () => {
@@ -172,63 +145,118 @@ describe("Library & Favorites Integration Tests", () => {
   });
 
   describe("GET /v1/library/history", () => {
+    type HistoryMediaState = Partial<
+      Pick<
+        typeof mediaTable.$inferInsert,
+        "processingStatus" | "moderationStatus" | "publicationStatus" | "deletedAt"
+      >
+    >;
+
+    async function historyAccount() {
+      const id = randomUUID();
+      const email = `history-${id}@example.test`;
+      await dbHandle.client`
+        INSERT INTO users (id, email, password_hash, role)
+        VALUES (${id}::uuid, ${email}, 'fixture-only', 'USER')
+      `;
+      return {
+        id,
+        token: jwt.sign({ sub: id, email, role: "USER" }, jwtSecret, { expiresIn: "1h" }),
+      };
+    }
+
+    async function historyMedia(
+      ownerId: string,
+      updatedAt: Date,
+      state: HistoryMediaState = {},
+      positionMs = 12000,
+    ) {
+      const id = randomUUID();
+      await dbHandle.db.insert(mediaTable).values({
+        id,
+        type: "AUDIO",
+        title: `History ${id}`,
+        slug: `history-${id}`,
+        status: "READY",
+        processingStatus: "READY",
+        moderationStatus: "APPROVED",
+        publicationStatus: "PUBLISHED",
+        ...state,
+      });
+      await dbHandle.db.insert(playbackProgressTable).values({
+        userId: ownerId,
+        mediaId: id,
+        positionMs,
+        updatedAt,
+      });
+      return id;
+    }
+
+    function historyRequest(token: string) {
+      return app.inject({
+        method: "GET",
+        url: "/v1/library/history",
+        headers: { authorization: `Bearer ${token}` },
+      });
+    }
+
     it("rejects unauthenticated requests", async () => {
       const res = await app.inject({ method: "GET", url: "/v1/library/history" });
       expect(res.statusCode).toBe(401);
     });
 
     it("returns the user's ready playback history ordered by recency", async () => {
-      await dbHandle.client`
-        INSERT INTO playback_progress (user_id, media_id, position_ms, last_sequence, updated_at)
-        VALUES (${userId}::uuid, ${sampleMediaId}::uuid, 12000, 1, now())
-        ON CONFLICT (user_id, media_id) DO UPDATE SET position_ms = EXCLUDED.position_ms, updated_at = EXCLUDED.updated_at;
-      `;
-      const res = await app.inject({
-        method: "GET",
-        url: "/v1/library/history",
-        headers: { authorization: `Bearer ${userToken}` },
-      });
+      const account = await historyAccount();
+      const older = await historyMedia(account.id, new Date("2026-11-01T10:00:00Z"));
+      const newer = await historyMedia(account.id, new Date("2026-11-02T10:00:00Z"), {}, 34000);
+      const res = await historyRequest(account.token);
       expect(res.statusCode).toBe(200);
-      expect(JSON.parse(res.body).items[0]).toMatchObject({
-        mediaId: sampleMediaId,
-        positionMs: 12000,
-      });
+      expect(JSON.parse(res.body).items).toEqual([
+        expect.objectContaining({ mediaId: newer, positionMs: 34000 }),
+        expect.objectContaining({ mediaId: older, positionMs: 12000 }),
+      ]);
     });
 
+    it.each([
+      { name: "deleted", state: { deletedAt: new Date("2026-11-02T12:00:00Z") } },
+      { name: "failed processing", state: { processingStatus: "FAILED" } },
+      { name: "pending review", state: { moderationStatus: "PENDING_REVIEW" } },
+      { name: "rejected", state: { moderationStatus: "REJECTED" } },
+      { name: "unpublished", state: { publicationStatus: "UNPUBLISHED" } },
+      { name: "removed", state: { publicationStatus: "REMOVED" } },
+    ] satisfies { name: string; state: HistoryMediaState }[])(
+      "excludes $name media even when its legacy status remains READY",
+      async ({ state }) => {
+        const account = await historyAccount();
+        const visible = await historyMedia(account.id, new Date("2026-11-01T10:00:00Z"));
+        await historyMedia(account.id, new Date("2026-11-02T10:00:00Z"), state);
+
+        const res = await historyRequest(account.token);
+        expect(res.statusCode).toBe(200);
+        expect(JSON.parse(res.body).items).toEqual([
+          expect.objectContaining({ mediaId: visible, positionMs: 12000 }),
+        ]);
+      },
+    );
+
     it("does not expose another user's playback history", async () => {
-      await dbHandle.client`
-        INSERT INTO playback_progress (user_id, media_id, position_ms, last_sequence, updated_at)
-        VALUES
-          (${userId}::uuid, ${sampleMediaId}::uuid, 12000, 1, now()),
-          (${otherUserId}::uuid, ${otherMediaId}::uuid, 34000, 1, now())
-        ON CONFLICT (user_id, media_id) DO UPDATE SET position_ms = EXCLUDED.position_ms, updated_at = EXCLUDED.updated_at;
-      `;
+      const [own, other] = await Promise.all([historyAccount(), historyAccount()]);
+      const ownMedia = await historyMedia(own.id, new Date("2026-11-01T10:00:00Z"));
+      const otherMedia = await historyMedia(other.id, new Date("2026-11-02T10:00:00Z"), {}, 34000);
 
       const [otherHistory, ownHistory] = await Promise.all([
-        app.inject({
-          method: "GET",
-          url: "/v1/library/history",
-          headers: { authorization: `Bearer ${otherUserToken}` },
-        }),
-        app.inject({
-          method: "GET",
-          url: "/v1/library/history",
-          headers: { authorization: `Bearer ${userToken}` },
-        }),
+        historyRequest(other.token),
+        historyRequest(own.token),
       ]);
 
       expect(otherHistory.statusCode).toBe(200);
       expect(JSON.parse(otherHistory.body).items).toEqual([
-        expect.objectContaining({ mediaId: otherMediaId, positionMs: 34000 }),
+        expect.objectContaining({ mediaId: otherMedia, positionMs: 34000 }),
       ]);
       expect(ownHistory.statusCode).toBe(200);
       const ownItems = JSON.parse(ownHistory.body).items;
-      expect(ownItems).toEqual([
-        expect.objectContaining({ mediaId: sampleMediaId, positionMs: 12000 }),
-      ]);
-      expect(ownItems.some((item: { mediaId: string }) => item.mediaId === otherMediaId)).toBe(
-        false,
-      );
+      expect(ownItems).toEqual([expect.objectContaining({ mediaId: ownMedia, positionMs: 12000 })]);
+      expect(ownItems.some((item: { mediaId: string }) => item.mediaId === otherMedia)).toBe(false);
     });
   });
 

@@ -1,5 +1,6 @@
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { type Page, type Route, expect, test } from "@playwright/test";
+import { type APIRequestContext, type Page, type Route, expect, test } from "@playwright/test";
 import {
   AuthResponseSchema,
   type ConfirmDiscoveryPlayback,
@@ -8,6 +9,7 @@ import {
   type DiscoveryInteraction,
   DiscoveryInteractionSchema,
   DiscoveryMetricsResponseSchema,
+  InitUploadResponseSchema,
   type MediaItem,
   PaginatedMediaResponseSchema,
   PlaybackManifestResponseSchema,
@@ -16,6 +18,7 @@ import {
   RecommendationFeedResponseSchema,
   RecommendationMetricsResponseSchema,
   StartPlaybackResponseSchema,
+  SubmissionDetailSchema,
   type TrendingFeedResponse,
   TrendingFeedResponseSchema,
 } from "@streamflow/contracts";
@@ -858,5 +861,283 @@ test("real-stack fallback records an impression, selection, and actual account p
     expect(current?.impressions).toBeGreaterThanOrEqual((prior?.impressions ?? 0) + 1);
     expect(current?.selections).toBeGreaterThanOrEqual((prior?.selections ?? 0) + 1);
     expect(current?.playbackStarts).toBeGreaterThanOrEqual((prior?.playbackStarts ?? 0) + 1);
+  }
+});
+
+test("real-stack personalized recommendations follow each account's signals and hide removed titles", async ({
+  page,
+  request,
+}) => {
+  test.skip(
+    process.env.RECOMMENDATIONS_ENABLED !== "true" ||
+      process.env.RECOMMENDATIONS_ROLLOUT_PERCENT !== "100",
+    "Run with the isolated demo recommendation pilot enabled for all synthetic accounts",
+  );
+  test.setTimeout(180_000);
+  const adminLogin = await request.post(`${api}/v1/auth/login`, {
+    data: {
+      email: "demo-admin@streamflow.test",
+      password: process.env.STREAMFLOW_DEMO_ADMIN_PASSWORD ?? "",
+    },
+  });
+  expect(adminLogin.ok()).toBe(true);
+  const admin = AuthResponseSchema.parse(await adminLogin.json());
+  const adminHeaders = { Authorization: `Bearer ${admin.accessToken}` };
+  const created: string[] = [];
+  const removed = new Set<string>();
+  const marker = randomUUID();
+
+  async function account() {
+    const credentials = {
+      email: `${randomUUID()}@streamflow.test`,
+      password: `Recommendations-${randomUUID()}-1`,
+    };
+    const response = await request.post(`${api}/v1/auth/register`, { data: credentials });
+    expect(response.status()).toBe(201);
+    const auth = AuthResponseSchema.parse(await response.json());
+    return { ...credentials, ...auth, headers: { Authorization: `Bearer ${auth.accessToken}` } };
+  }
+
+  async function detail(id: string, headers: { Authorization: string }) {
+    const response = await request.get(`${api}/v1/me/media/${id}`, { headers });
+    expect(response.ok()).toBe(true);
+    return SubmissionDetailSchema.parse(await response.json());
+  }
+
+  async function publish(
+    owner: Awaited<ReturnType<typeof account>>,
+    title: string,
+    buffer: Buffer,
+  ) {
+    const response = await request.post(`${api}/v1/uploads/init`, {
+      headers: owner.headers,
+      data: {
+        title,
+        filename: "recommendation.mp3",
+        mimeType: "audio/mpeg",
+        expectedSize: buffer.length,
+        type: "AUDIO",
+      },
+    });
+    expect(response.ok()).toBe(true);
+    const upload = InitUploadResponseSchema.parse(await response.json());
+    created.push(upload.mediaId);
+    expect(
+      (
+        await request.put(upload.presignedUrl, {
+          headers: { "Content-Type": "audio/mpeg" },
+          data: buffer,
+        })
+      ).ok(),
+    ).toBe(true);
+    expect(
+      (
+        await request.post(`${api}/v1/uploads/${upload.uploadId}/complete`, {
+          headers: owner.headers,
+        })
+      ).ok(),
+    ).toBe(true);
+    await expect
+      .poll(async () => (await detail(upload.mediaId, owner.headers)).moderationStatus, {
+        timeout: 35_000,
+      })
+      .toBe("PENDING_REVIEW");
+    const pending = await detail(upload.mediaId, owner.headers);
+    expect(
+      (
+        await request.post(`${api}/v1/admin/reviews/${upload.mediaId}/approve`, {
+          headers: adminHeaders,
+          data: { expectedVersion: pending.version },
+        })
+      ).ok(),
+    ).toBe(true);
+    await expect
+      .poll(async () => (await detail(upload.mediaId, owner.headers)).publicationStatus, {
+        timeout: 35_000,
+      })
+      .toBe("PUBLISHED");
+    return upload.mediaId;
+  }
+
+  async function signIn(owner: Awaited<ReturnType<typeof account>>) {
+    const received = page.waitForResponse(
+      (response) => response.url().endsWith("/v1/discovery/recommendations") && response.ok(),
+    );
+    await page.getByRole("button", { name: "Sign In", exact: true }).click();
+    const auth = page.getByRole("dialog");
+    await auth.getByLabel("Email address").fill(owner.email);
+    await auth.getByLabel("Password", { exact: true }).fill(owner.password);
+    await auth.locator("form").getByRole("button", { name: "Sign in", exact: true }).click();
+    const response = await received;
+    expect(response.headers()["cache-control"]).toBe("private, no-store");
+    return RecommendationFeedResponseSchema.parse(await response.json());
+  }
+
+  try {
+    const [first, second] = await Promise.all([account(), account()]);
+    const buffer = execFileSync("ffmpeg", [
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      "-f",
+      "lavfi",
+      "-i",
+      "sine=frequency=550:sample_rate=44100",
+      "-t",
+      "2",
+      "-c:a",
+      "libmp3lame",
+      "-f",
+      "mp3",
+      "pipe:1",
+    ]);
+    const firstSeed = await publish(first, `First preference seed ${marker}`, buffer);
+    const firstPick = await publish(first, `First recommendation ${marker}`, buffer);
+    const secondSeed = await publish(second, `Second preference seed ${marker}`, buffer);
+    const secondPick = await publish(second, `Second recommendation ${marker}`, buffer);
+
+    // Only synthetic titles created above receive controlled ranking labels. All
+    // uploads, review decisions, HLS assets, auth and discovery responses are real.
+    // This fixed loopback database is the demo, never the pre-existing Stage B stack.
+    const { createDatabase } = await import(
+      "../../../../backend/packages/database/dist/src/index.js"
+    );
+    const db = createDatabase(
+      "postgres://streamflow:streamflow-demo@127.0.0.1:15432/streamflow_demo",
+    );
+    try {
+      for (const [owner, ids, label] of [
+        [first, [firstSeed, firstPick], `browser-first-${marker}`],
+        [second, [secondSeed, secondPick], `browser-second-${marker}`],
+      ] as const) {
+        for (const id of ids) {
+          const updated = await db.client`
+            UPDATE media SET classification_labels = ARRAY[${label}]::text[]
+            WHERE id = ${id}::uuid AND owner_id = ${owner.user.id}::uuid
+            RETURNING id
+          `;
+          expect(updated).toHaveLength(1);
+        }
+      }
+    } finally {
+      await db.close();
+    }
+    expect(
+      (
+        await request.post(`${api}/v1/media/${firstSeed}/favorite`, { headers: first.headers })
+      ).ok(),
+    ).toBe(true);
+    const started = await request.post(`${api}/v1/playback/${secondSeed}/start`, {
+      headers: second.headers,
+    });
+    expect(started.ok()).toBe(true);
+    const session = StartPlaybackResponseSchema.parse(await started.json());
+    expect(
+      (
+        await request.put(`${api}/v1/playback/sessions/${session.sessionId}/progress`, {
+          headers: second.headers,
+          data: { sequence: 1, positionMs: 1000 },
+        })
+      ).ok(),
+    ).toBe(true);
+
+    await page.goto("/");
+    const firstFeed = await signIn(first);
+    expect(firstFeed).toMatchObject({
+      source: "personalized",
+      experiment: "treatment",
+      fallbackReason: null,
+    });
+    expect(firstFeed.items.map(({ id }) => id)).toEqual([firstPick]);
+    const rail = page.getByTestId("trending-rail");
+    await expect(rail.getByRole("heading", { name: "For you", exact: true })).toBeVisible();
+    await expect(
+      rail.getByRole("button", { name: `Play Second recommendation ${marker}`, exact: true }),
+    ).toHaveCount(0);
+    const confirmation = page.waitForResponse((response) =>
+      response.url().endsWith("/discovery-start"),
+    );
+    const player = await playRailItem(page, firstFeed.items[0]);
+    await player.evaluate((element: HTMLVideoElement) => {
+      element.muted = true;
+      void element.play();
+    });
+    await expect
+      .poll(() => player.evaluate((element: HTMLVideoElement) => element.currentTime))
+      .toBeGreaterThan(0.1);
+    const confirmed = await confirmation;
+    expect(confirmed.ok()).toBe(true);
+    expect(DiscoveryEventResponseSchema.parse(await confirmed.json()).recorded).toBe(true);
+    expect(confirmed.request().postDataJSON().token).toBe(firstFeed.trackingToken);
+    await page.getByRole("button", { name: "Stop playback" }).click();
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(rail.getByRole("heading", { name: "For you", exact: true })).toHaveCount(0);
+
+    const secondFeed = await signIn(second);
+    expect(secondFeed).toMatchObject({
+      source: "personalized",
+      experiment: "treatment",
+      fallbackReason: null,
+    });
+    expect(secondFeed.items.map(({ id }) => id)).toEqual([secondPick]);
+    await expect(rail.getByRole("heading", { name: "For you", exact: true })).toBeVisible();
+    await expect(
+      rail
+        .getByRole("button", { name: `Play Second recommendation ${marker}`, exact: true })
+        .first(),
+    ).toBeVisible();
+    await expect(
+      rail.getByRole("button", { name: `Play First recommendation ${marker}`, exact: true }),
+    ).toHaveCount(0);
+
+    const current = await detail(secondPick, second.headers);
+    expect(
+      (
+        await request.delete(`${api}/v1/admin/media/${secondPick}`, {
+          headers: adminHeaders,
+          data: { expectedVersion: current.version },
+        })
+      ).ok(),
+    ).toBe(true);
+    removed.add(secondPick);
+    const updated = page.waitForResponse(
+      (response) => response.url().endsWith("/v1/discovery/recommendations") && response.ok(),
+    );
+    await page.reload();
+    const fallback = RecommendationFeedResponseSchema.parse(await (await updated).json());
+    expect(fallback).toMatchObject({
+      source: "recent",
+      experiment: "treatment",
+      fallbackReason: "no_matches",
+    });
+    expect(fallback.items.map(({ id }) => id)).not.toContain(secondPick);
+    await expect(
+      rail.getByRole("heading", { name: "Recently published", exact: true }),
+    ).toBeVisible();
+    await expect(
+      rail.getByRole("button", { name: `Play Second recommendation ${marker}`, exact: true }),
+    ).toHaveCount(0);
+  } finally {
+    const cleanup = await Promise.allSettled(
+      created
+        .filter((id) => !removed.has(id))
+        .map(async (id) => {
+          const response = await request.get(`${api}/v1/admin/reviews/${id}`, {
+            headers: adminHeaders,
+          });
+          if (response.status() === 404) return;
+          expect(response.ok()).toBe(true);
+          const media = SubmissionDetailSchema.parse(await response.json());
+          expect(
+            (
+              await request.delete(`${api}/v1/admin/media/${id}`, {
+                headers: adminHeaders,
+                data: { expectedVersion: media.version },
+              })
+            ).ok(),
+          ).toBe(true);
+        }),
+    );
+    expect(cleanup.filter((result) => result.status === "rejected")).toEqual([]);
   }
 });

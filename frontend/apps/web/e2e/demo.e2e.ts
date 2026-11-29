@@ -510,7 +510,8 @@ test("Studio recovers from interrupted verification and reports an invalid media
   await signInAsDemoAdmin(page);
   await page.goto("/admin");
   await page.getByRole("link", { name: "My uploads", exact: true }).last().click();
-  await page.getByLabel("Title", { exact: true }).fill(`Invalid demo clip ${randomUUID()}`);
+  const title = `Invalid demo clip ${randomUUID()}`;
+  await page.getByLabel("Title", { exact: true }).fill(title);
   await page.getByLabel("Media type", { exact: true }).selectOption("VIDEO");
   await page.getByLabel(/Media file/).setInputFiles({
     name: "invalid.mp4",
@@ -541,8 +542,30 @@ test("Studio recovers from interrupted verification and reports an invalid media
     (response) => response.url().endsWith("/retry-processing") && response.status() === 201,
   );
   await page.getByRole("button", { name: "Retry processing", exact: true }).click();
-  await requeued;
+  const creatorRetry = SubmissionDetailSchema.parse(await (await requeued).json());
   await expect(page.getByText("Processing failed", { exact: true })).toBeVisible({
+    timeout: 30_000,
+  });
+  expect((await request.get(`${api}/v1/playback/${mediaId}/manifest`)).status()).toBe(404);
+
+  await page.goto("/admin");
+  const row = page.getByRole("button", { name: `Delete ${title}`, exact: true }).locator("..");
+  await expect(row.getByLabel("Transcode Failed", { exact: true })).toBeVisible();
+  const retryTranscode = row.getByRole("button", { name: "Retry transcode", exact: true });
+  await expect(retryTranscode).toBeEnabled();
+  const studioRequeued = page.waitForResponse(
+    (response) =>
+      response.url().endsWith(`/v1/me/media/${mediaId}/retry-processing`) &&
+      response.status() === 201,
+  );
+  await retryTranscode.click();
+  const studioRetry = SubmissionDetailSchema.parse(await (await studioRequeued).json());
+  expect(studioRetry.processingStatus).toBe("QUEUED");
+  expect(studioRetry.processingRunId).toBeTruthy();
+  expect(studioRetry.processingRunId).toBe(creatorRetry.processingRunId);
+  // Retry requeues the same verified private-source run. The intentionally
+  // corrupt source fails again without publishing the invalid title.
+  await expect(row.getByLabel("Transcode Failed", { exact: true })).toBeVisible({
     timeout: 30_000,
   });
   expect((await request.get(`${api}/v1/playback/${mediaId}/manifest`)).status()).toBe(404);
