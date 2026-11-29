@@ -25,11 +25,11 @@ function tryLoadEnv(): void {
   }
 }
 
-function positiveInteger(fallback: number) {
+function positiveInteger(fallback: number, max = Number.POSITIVE_INFINITY) {
   return z
     .preprocess(
       (value) => (value === undefined || value === "" ? fallback : Number(value)),
-      z.number().int().positive(),
+      z.number().int().positive().max(max),
     )
     .default(fallback);
 }
@@ -222,11 +222,27 @@ const httpOrigin = z
   }, "Must be an HTTP(S) origin without credentials, path, query, or fragment")
   .transform((value) => new URL(value).origin);
 
+export const apiRateLimitMaxSchema = positiveInteger(300, 1_000_000);
+export const trendingEnabledSchema = z.enum(["true", "false"]).default("true");
+export const trendingMaxLagSecondsSchema = positiveInteger(60, 3600);
+export const recommendationsEnabledSchema = z.enum(["true", "false"]).default("false");
+export const recommendationsRolloutPercentSchema = z
+  .preprocess(
+    (value) => (value === undefined || value === "" ? 10 : Number(value)),
+    z.number().int().min(0).max(100),
+  )
+  .default(10);
+
 const ApiEnvRawSchema = z
   .object({
     ...commonEnvShape,
     JWT_SECRET: jwtSecretSchema,
     API_PUBLIC_ORIGIN: httpOrigin.optional(),
+    API_RATE_LIMIT_MAX: apiRateLimitMaxSchema,
+    TRENDING_ENABLED: trendingEnabledSchema,
+    TRENDING_MAX_LAG_SECONDS: trendingMaxLagSecondsSchema,
+    RECOMMENDATIONS_ENABLED: recommendationsEnabledSchema,
+    RECOMMENDATIONS_ROLLOUT_PERCENT: recommendationsRolloutPercentSchema,
     ENABLE_SWAGGER: z.enum(["true", "false"]).optional(),
     KKPHIM_API_BASE_URL: httpOrigin.default("https://phimapi.com"),
     KKPHIM_TIMEOUT_MS: z
@@ -248,6 +264,20 @@ const ServiceEnvRawSchema = (requireStorage: boolean) =>
       requireCdnPurge: requireStorage,
     }),
   );
+
+const maxTimerMs = 2_147_483_647;
+const EventRelayEnvRawSchema = z
+  .object({
+    EVENT_RELAY_BATCH_SIZE: positiveInteger(50, 1_000),
+    EVENT_RELAY_POLL_INTERVAL_MS: positiveInteger(1_000, maxTimerMs),
+    EVENT_RELAY_MAX_BATCHES_PER_POLL: positiveInteger(10, 100),
+    EVENT_RELAY_MAX_BACKOFF_MS: positiveInteger(30_000, maxTimerMs),
+    EVENT_RELAY_LEASE_MS: positiveInteger(300_000, maxTimerMs),
+  })
+  .refine((env) => env.EVENT_RELAY_MAX_BACKOFF_MS >= env.EVENT_RELAY_POLL_INTERVAL_MS, {
+    path: ["EVENT_RELAY_MAX_BACKOFF_MS"],
+    message: "Must be at least EVENT_RELAY_POLL_INTERVAL_MS",
+  });
 
 export type ApiEnv = z.infer<typeof ApiEnvRawSchema>;
 export type ServiceEnv = z.infer<ReturnType<typeof ServiceEnvRawSchema>>;
@@ -282,4 +312,11 @@ export function parseServiceEnv(
     tryLoadEnv();
   }
   return parseEnvironment(source, ServiceEnvRawSchema(options.requireStorage === true));
+}
+
+export function parseEventRelayEnv(source: NodeJS.ProcessEnv = process.env) {
+  return {
+    ...parseServiceEnv(source),
+    ...parseEnvironment(source, EventRelayEnvRawSchema),
+  };
 }

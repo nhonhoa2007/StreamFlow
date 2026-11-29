@@ -1,0 +1,234 @@
+{
+  "recordedAt": "2026-11-25T13:14:02.640Z",
+  "sourceChanges": [],
+  "targetUniqueTests": {
+    "passed": 19,
+    "failed": 0,
+    "skipped": 0
+  },
+  "additionalStorageUnitTests": {
+    "passed": 12,
+    "failed": 0,
+    "skipped": 0
+  },
+  "postgresProof": {
+    "image": "postgres:16-alpine",
+    "digest": "sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d",
+    "nativeFallbackDisabledForFinalWorkerAndModerationRuns": true
+  },
+  "minioProof": {
+    "dockerfile": "infra/docker/demo-storage.Dockerfile",
+    "minioSourceRef": "RELEASE.2025-10-15T17-29-55Z",
+    "image": "streamflow-p0-storage",
+    "serviceName": "streamflow-p0-storage-minio",
+    "endpoint": "http://127.0.0.1:19100",
+    "noPersistentVolume": true,
+    "remainingFixtureBucketsBeforeRemoval": 0,
+    "originalProvingContainerRemoved": true
+  },
+  "runs": {
+    "storageUnit": {
+      "file": "storage-unit.json",
+      "success": true,
+      "passed": 12,
+      "failed": 0,
+      "skipped": 0,
+      "todo": 0,
+      "total": 12,
+      "startTime": "2026-11-25T13:07:23.061Z",
+      "tests": [
+        {
+          "name": "server allocated asset paths rejects empty, absolute, backslash, and encoded traversal paths",
+          "status": "passed",
+          "durationMs": 1.708996999999954
+        },
+        {
+          "name": "server allocated asset paths normalizes safe derivative paths",
+          "status": "passed",
+          "durationMs": 0.2592159999999808
+        },
+        {
+          "name": "server allocated asset paths allocates unique private source keys and immutable processing prefixes",
+          "status": "passed",
+          "durationMs": 0.6084620000000314
+        },
+        {
+          "name": "server allocated asset paths fits stored keys to 255 characters and makes dot-only filenames safe",
+          "status": "passed",
+          "durationMs": 0.7726600000000303
+        },
+        {
+          "name": "object store bucket scoping always signs a client upload for the private bucket",
+          "status": "passed",
+          "durationMs": 16.61059499999999
+        },
+        {
+          "name": "object store bucket scoping requires the private and public buckets to be distinct",
+          "status": "passed",
+          "durationMs": 0.6052860000000351
+        },
+        {
+          "name": "object store bucket scoping refuses to copy an original to the public bucket",
+          "status": "passed",
+          "durationMs": 1.2176849999999604
+        },
+        {
+          "name": "object store bucket scoping refuses to download a source from the public bucket",
+          "status": "passed",
+          "durationMs": 0.5318579999999997
+        },
+        {
+          "name": "object store bucket scoping sets If-Match and removes an incomplete source download",
+          "status": "passed",
+          "durationMs": 7.309829000000036
+        },
+        {
+          "name": "object store bucket scoping rejects upload URLs longer than the configured limit",
+          "status": "passed",
+          "durationMs": 0.7805349999999862
+        },
+        {
+          "name": "object store bucket scoping reports per-object deletion errors so cleanup tasks can retry",
+          "status": "passed",
+          "durationMs": 0.65147300000001
+        },
+        {
+          "name": "object store bucket scoping deletes only an explicitly scoped object prefix",
+          "status": "passed",
+          "durationMs": 1.1141910000000053
+        }
+      ]
+    },
+    "workerPg16OnlyRecovery": {
+      "file": "media-worker-pg16-only-recovery.json",
+      "success": true,
+      "passed": 15,
+      "failed": 0,
+      "skipped": 0,
+      "todo": 0,
+      "total": 15,
+      "startTime": "2026-11-25T13:11:56.816Z",
+      "tests": [
+        {
+          "name": "Atomic Output Publication & Poison Message Quarantine leaves media in DRAFT when pipeline is interrupted before atomic promotion",
+          "status": "passed",
+          "durationMs": 374.23134799999934
+        },
+        {
+          "name": "Atomic Output Publication & Poison Message Quarantine immediately quarantines poison messages without retrying 3 times",
+          "status": "passed",
+          "durationMs": 514.4432660000011
+        },
+        {
+          "name": "media cleanup tasks reconciles managed objects and preserves legacy inventory (legacy=false)",
+          "status": "passed",
+          "durationMs": 129.1783290000003
+        },
+        {
+          "name": "media cleanup tasks reconciles managed objects and preserves legacy inventory (legacy=true)",
+          "status": "passed",
+          "durationMs": 41.80129699999998
+        },
+        {
+          "name": "media cleanup tasks deletes only an expired upload object and can retry a storage failure",
+          "status": "passed",
+          "durationMs": 25.721352999999908
+        },
+        {
+          "name": "media cleanup tasks waits until a failed upload PUT URL has expired before deleting",
+          "status": "passed",
+          "durationMs": 11.106877999999597
+        },
+        {
+          "name": "media cleanup tasks preserves objects of UPLOADING sessions",
+          "status": "passed",
+          "durationMs": 15.006681000000754
+        },
+        {
+          "name": "media cleanup tasks preserves objects of UPLOADED sessions",
+          "status": "passed",
+          "durationMs": 12.605247999999847
+        },
+        {
+          "name": "media cleanup tasks defers prefix deletion while a processing task still holds a lease",
+          "status": "passed",
+          "durationMs": 19.29964099999961
+        },
+        {
+          "name": "approved media publication publishes verified derivatives master-last, with concurrent deletion=false",
+          "status": "passed",
+          "durationMs": 67.96198300000106
+        },
+        {
+          "name": "approved media publication publishes verified derivatives master-last, with concurrent deletion=true",
+          "status": "passed",
+          "durationMs": 23.0491630000015
+        },
+        {
+          "name": "private storage media pipeline processes a private audio source, verifies HLS, and leaves it pending review",
+          "status": "passed",
+          "durationMs": 667.7390539999997
+        },
+        {
+          "name": "durable media task dispatcher dispatches a claimed durable task to the queue",
+          "status": "passed",
+          "durationMs": 54.99798399999963
+        },
+        {
+          "name": "durable media task dispatcher returns a task to delayed retry state when the queue is unavailable",
+          "status": "passed",
+          "durationMs": 37.996822999999495
+        },
+        {
+          "name": "durable media task dispatcher starts only one execution when Redis delivers a dispatch lease twice",
+          "status": "passed",
+          "durationMs": 360.1638699999994
+        }
+      ]
+    },
+    "storageMinioIntegration": {
+      "file": "storage-minio-integration.json",
+      "success": true,
+      "passed": 3,
+      "failed": 0,
+      "skipped": 0,
+      "todo": 0,
+      "total": 3,
+      "startTime": "2026-11-25T13:12:39.630Z",
+      "tests": [
+        {
+          "name": "private and public MinIO boundaries signs a private upload and downloads only its verified version",
+          "status": "passed",
+          "durationMs": 56.79197899999997
+        },
+        {
+          "name": "private and public MinIO boundaries blocks anonymous reads of private derivatives, allows public output, and supports ranges",
+          "status": "passed",
+          "durationMs": 29.392843999999968
+        },
+        {
+          "name": "private and public MinIO boundaries rejects a signed PUT after its expiry",
+          "status": "passed",
+          "durationMs": 2107.7279200000003
+        }
+      ]
+    },
+    "apiMediaModeration": {
+      "file": "api-media-moderation.json",
+      "success": true,
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "todo": 0,
+      "total": 1,
+      "startTime": "2026-11-25T13:12:48.132Z",
+      "tests": [
+        {
+          "name": "moderation across API, PostgreSQL, Redis, MinIO and FFmpeg recovers after Redis loss and an interrupted publication copy",
+          "status": "passed",
+          "durationMs": 2178.087824
+        }
+      ]
+    }
+  }
+}

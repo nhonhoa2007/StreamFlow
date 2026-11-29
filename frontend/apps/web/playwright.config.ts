@@ -22,6 +22,9 @@ export default defineConfig({
     env: {
       STREAMFLOW_DEMO_JWT_SECRET: jwtSecret,
       STREAMFLOW_DEMO_ADMIN_PASSWORD: adminPassword,
+      // Parallel synthetic accounts all arrive from loopback. Admission policy
+      // is exercised separately by the API and real NGINX integration checks.
+      API_RATE_LIMIT_MAX: "10000",
     },
     gracefulShutdown: { signal: "SIGTERM", timeout: 5000 },
     timeout: 600000,

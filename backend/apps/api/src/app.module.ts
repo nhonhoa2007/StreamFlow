@@ -3,7 +3,15 @@ import fastifyRateLimit from "@fastify/rate-limit";
 import { type DynamicModule, Module, type Type } from "@nestjs/common";
 import { APP_GUARD, NestFactory } from "@nestjs/core";
 import { FastifyAdapter, type NestFastifyApplication } from "@nestjs/platform-fastify";
-import { type ApiEnv, LOCAL_PRIVATE_MEDIA_BUCKET } from "@streamflow/config";
+import {
+  type ApiEnv,
+  LOCAL_PRIVATE_MEDIA_BUCKET,
+  apiRateLimitMaxSchema,
+  recommendationsEnabledSchema,
+  recommendationsRolloutPercentSchema,
+  trendingEnabledSchema,
+  trendingMaxLagSecondsSchema,
+} from "@streamflow/config";
 import type { DatabaseHandle } from "@streamflow/database";
 import { createLogger, validateOrGenerateRequestId } from "@streamflow/logger";
 import { AdminModule } from "./admin/admin.module.js";
@@ -12,12 +20,16 @@ import { AuthModule } from "./auth/auth.module.js";
 import { RolesGuard } from "./auth/roles.guard.js";
 import { CacheModule } from "./cache/cache.module.js";
 import { API_CONFIG_TOKEN, DATABASE_HANDLE_TOKEN } from "./constants.js";
+import { CreatorAnalyticsModule } from "./creator-analytics/creator-analytics.module.js";
+import { DiscoveryModule } from "./discovery/discovery.module.js";
 import { ExperimentsModule } from "./experiments/experiments.module.js";
 import { HealthModule } from "./health/health.module.js";
+import { KkphimLibraryModule } from "./kkphim/kkphim-library.module.js";
 import { KkphimModule } from "./kkphim/kkphim.module.js";
 import { LibraryModule } from "./library/library.module.js";
 import { MediaModule } from "./media/media.module.js";
 import { MetricsModule } from "./metrics/metrics.module.js";
+import { CreatorNotificationsModule } from "./notifications/creator-notifications.module.js";
 import { PlaybackModule } from "./playback/playback.module.js";
 import { PlaylistModule } from "./playlist/playlist.module.js";
 import { QueueModule } from "./queue/queue.module.js";
@@ -38,7 +50,11 @@ export class AppModule {
       MetricsModule.register(databaseHandle),
       HealthModule.register(databaseHandle),
       MediaModule.register(databaseHandle),
+      DiscoveryModule.register(config, databaseHandle),
       KkphimModule.register(config),
+      KkphimLibraryModule.register(databaseHandle),
+      CreatorNotificationsModule.register(databaseHandle),
+      CreatorAnalyticsModule.register(databaseHandle),
       AuthModule.register(config, databaseHandle),
       AdminModule.register(databaseHandle),
       LibraryModule.register(databaseHandle),
@@ -95,6 +111,17 @@ export async function buildApp(
     DATABASE_URL: configInput.DATABASE_URL,
     JWT_SECRET: configInput.JWT_SECRET,
     API_PUBLIC_ORIGIN: configInput.API_PUBLIC_ORIGIN,
+    API_RATE_LIMIT_MAX: apiRateLimitMaxSchema.parse(configInput.API_RATE_LIMIT_MAX),
+    TRENDING_ENABLED: trendingEnabledSchema.parse(configInput.TRENDING_ENABLED),
+    TRENDING_MAX_LAG_SECONDS: trendingMaxLagSecondsSchema.parse(
+      configInput.TRENDING_MAX_LAG_SECONDS,
+    ),
+    RECOMMENDATIONS_ENABLED: recommendationsEnabledSchema.parse(
+      configInput.RECOMMENDATIONS_ENABLED,
+    ),
+    RECOMMENDATIONS_ROLLOUT_PERCENT: recommendationsRolloutPercentSchema.parse(
+      configInput.RECOMMENDATIONS_ROLLOUT_PERCENT,
+    ),
     REDIS_URL: configInput.REDIS_URL ?? "redis://127.0.0.1:6379",
     CACHE_TTL_SECONDS: configInput.CACHE_TTL_SECONDS ?? 60,
     KKPHIM_API_BASE_URL: configInput.KKPHIM_API_BASE_URL ?? "https://phimapi.com",
@@ -138,9 +165,8 @@ export async function buildApp(
 
   await fastifyInstance.register(fastifyCookie as never);
   await fastifyInstance.register(fastifyRateLimit as never, {
-    max: 300,
+    max: config.API_RATE_LIMIT_MAX,
     timeWindow: "1 minute",
-    ban: 0,
   });
 
   fastifyInstance.addHook("onRequest", async (req, reply) => {

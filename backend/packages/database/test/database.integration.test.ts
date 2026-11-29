@@ -18,8 +18,9 @@ import {
 } from "../src/playlist-repository.js";
 import {
   claimPendingOutboxEvents,
-  markOutboxEventPublished,
+  markClaimedOutboxEventsPublished,
   processAnalyticsEventAtomic,
+  revertClaimedOutboxEvents,
 } from "../src/queries.js";
 import {
   albumsTable,
@@ -752,14 +753,90 @@ describe("Database package integration tests", () => {
       expect(claimed.length).toBeGreaterThanOrEqual(1);
       const claimedEvent = claimed.find((e) => e.id === outboxEvent.id);
       expect(claimedEvent).toBeDefined();
+      if (!claimedEvent) throw new Error("Expected the test event to be claimed");
 
       // Mark published
-      await markOutboxEventPublished(dbHandle.db, outboxEvent.id);
+      expect(
+        await markClaimedOutboxEventsPublished(
+          dbHandle.client,
+          [outboxEvent.id],
+          claimedEvent.lease_token,
+        ),
+      ).toBe(1);
       const [published] = await dbHandle.client`
         SELECT * FROM outbox_events WHERE id = ${outboxEvent.id}::uuid
       `;
       expect(published.status).toBe("PUBLISHED");
       expect(published.published_at).not.toBeNull();
+    });
+
+    it("reclaims expired leases and rejects late updates from the original relay", async () => {
+      const [event] = await dbHandle.db
+        .insert(outboxEventsTable)
+        .values({
+          aggregateType: "playback",
+          aggregateId: "11111111-2222-3333-4444-555555555555",
+          eventType: "playback.started",
+          payload: {},
+          createdAt: new Date("2026-01-01T00:00:00Z"),
+        })
+        .returning();
+      const [first] = await claimPendingOutboxEvents(dbHandle.client, 1);
+      expect(first.id).toBe(event.id);
+      expect(await claimPendingOutboxEvents(dbHandle.client, 1)).toEqual([]);
+
+      await dbHandle.client`
+        UPDATE outbox_events SET lease_expires_at = now() - interval '1 second'
+        WHERE id = ${event.id}::uuid
+      `;
+      expect(
+        await markClaimedOutboxEventsPublished(dbHandle.client, [event.id], first.lease_token),
+      ).toBe(0);
+      const [second] = await claimPendingOutboxEvents(dbHandle.client, 1);
+      expect(second.id).toBe(event.id);
+      expect(second.lease_token).not.toBe(first.lease_token);
+
+      await revertClaimedOutboxEvents(dbHandle.client, [event.id], first.lease_token);
+      expect(await claimPendingOutboxEvents(dbHandle.client, 1)).toEqual([]);
+      expect(
+        await markClaimedOutboxEventsPublished(dbHandle.client, [event.id], first.lease_token),
+      ).toBe(0);
+      expect(
+        await markClaimedOutboxEventsPublished(dbHandle.client, [event.id], second.lease_token),
+      ).toBe(1);
+    });
+
+    it("claims disjoint bounded batches and includes claims created before the lease migration", async () => {
+      const legacyEvent = {
+        aggregateType: "playback",
+        aggregateId: "11111111-2222-3333-4444-555555555555",
+        eventType: "playback.started",
+        payload: {},
+        status: "PROCESSING",
+      };
+      const pendingEvent = { ...legacyEvent, status: "PENDING" };
+      const events = await dbHandle.db
+        .insert(outboxEventsTable)
+        .values([legacyEvent, pendingEvent, pendingEvent, pendingEvent])
+        .returning({ id: outboxEventsTable.id });
+
+      const batches = await Promise.all([
+        claimPendingOutboxEvents(dbHandle.client, 2),
+        claimPendingOutboxEvents(dbHandle.client, 2),
+      ]);
+      expect(batches.map((batch) => batch.length)).toEqual([2, 2]);
+      expect(batches.flatMap((batch) => batch.map(({ id }) => id)).sort()).toEqual(
+        events.map(({ id }) => id).sort(),
+      );
+      for (const batch of batches) {
+        expect(
+          await markClaimedOutboxEventsPublished(
+            dbHandle.client,
+            batch.map(({ id }) => id),
+            batch[0].lease_token,
+          ),
+        ).toBe(2);
+      }
     });
 
     it("idempotently updates media_playback_stats via processAnalyticsEventAtomic", async () => {

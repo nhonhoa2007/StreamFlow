@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useAuth } from "../lib/auth-context";
+import { consumeDiscoverySelection } from "../lib/discovery-attribution";
 import { useLibrary } from "../lib/library-context";
 import { addPlaylistItem, fetchPlaylists } from "../lib/media-api";
 import { usePlayback } from "../lib/playback-context";
@@ -17,7 +18,8 @@ export function MediaDetails({
   item,
   related,
   error,
-}: { item?: MediaDetail; related: MediaItem[]; error?: string }) {
+  railSelection,
+}: { item?: MediaDetail; related: MediaItem[]; error?: string; railSelection?: string }) {
   const { play, enqueue } = usePlayback();
   const { toggle, savedIds, pendingIds } = useLibrary();
   const { accessToken, openAuthModal } = useAuth();
@@ -107,7 +109,13 @@ export function MediaDetails({
           )}
           {item.album && <p className="mt-2 text-xs text-sf-text-muted">From {item.album.title}</p>}
           <div className="mt-8 flex flex-wrap gap-3">
-            <button type="button" className="button-primary" onClick={() => void play(item)}>
+            <button
+              type="button"
+              className="button-primary"
+              onClick={() =>
+                void play(item, undefined, consumeDiscoverySelection(railSelection, item.id))
+              }
+            >
               <Play size={16} fill="currentColor" />
               {item.type === "AUDIO" ? "Listen now" : "Watch now"}
             </button>

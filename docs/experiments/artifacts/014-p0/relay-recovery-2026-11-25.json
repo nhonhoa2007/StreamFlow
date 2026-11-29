@@ -1,0 +1,167 @@
+{
+  "startedAt": "2026-11-25T13:17:58.574Z",
+  "scenarios": [
+    {
+      "name": "baseline",
+      "mediaId": "f134de6b-7c66-4421-aa72-ce97e12ea2b3",
+      "events": 20,
+      "expectedPlayCount": 10,
+      "expectedWatchSeconds": 70,
+      "total": 20,
+      "unpublished": 0,
+      "missing": 0,
+      "processing": 0,
+      "playCount": 10,
+      "watchSeconds": 70,
+      "brokerDeliveries": 20,
+      "uniqueBrokerEvents": 20,
+      "drainMs": 734
+    },
+    {
+      "name": "kafka-interruption",
+      "mediaId": "773882a0-a6f8-435c-9690-c0fbc8c9e8d9",
+      "events": 40,
+      "expectedPlayCount": 20,
+      "expectedWatchSeconds": 140,
+      "total": 40,
+      "unpublished": 0,
+      "missing": 0,
+      "processing": 0,
+      "playCount": 20,
+      "watchSeconds": 140,
+      "brokerDeliveries": 45,
+      "uniqueBrokerEvents": 40,
+      "drainMs": 5497,
+      "outageMs": 2141,
+      "duringOutage": {
+        "total": 40,
+        "unpublished": 40,
+        "missing": 40,
+        "processing": 5,
+        "playCount": 0,
+        "watchSeconds": 0,
+        "brokerDeliveries": 0,
+        "uniqueBrokerEvents": 0
+      }
+    },
+    {
+      "name": "relay-sigkill-lease-recovery",
+      "mediaId": "3f790d42-6825-4687-b8f6-f0cad9bf32a4",
+      "events": 16,
+      "expectedPlayCount": 8,
+      "expectedWatchSeconds": 56,
+      "total": 16,
+      "unpublished": 0,
+      "missing": 0,
+      "processing": 0,
+      "playCount": 8,
+      "watchSeconds": 56,
+      "brokerDeliveries": 16,
+      "uniqueBrokerEvents": 16,
+      "drainMs": 4063,
+      "killedSignal": "SIGKILL",
+      "abandonedClaims": 5,
+      "leaseExpiresAt": "2026-11-25 13:18:19.554532+00",
+      "claimsStillFencedBeforeExpiry": 5
+    },
+    {
+      "name": "broker-ack-db-confirmation-failure",
+      "mediaId": "eb5fc87a-9c7d-4a28-8e76-1be5910e91df",
+      "events": 1,
+      "expectedPlayCount": 1,
+      "expectedWatchSeconds": 0,
+      "total": 1,
+      "unpublished": 0,
+      "missing": 0,
+      "processing": 0,
+      "playCount": 1,
+      "watchSeconds": 0,
+      "brokerDeliveries": 3,
+      "uniqueBrokerEvents": 1,
+      "drainMs": 103,
+      "beforeRelease": {
+        "total": 1,
+        "unpublished": 1,
+        "missing": 0,
+        "processing": 0,
+        "playCount": 1,
+        "watchSeconds": 0,
+        "brokerDeliveries": 2,
+        "uniqueBrokerEvents": 1
+      },
+      "injectedFailure": "PostgreSQL trigger rejects PUBLISHED after Kafka send"
+    },
+    {
+      "name": "two-relay-drain",
+      "mediaId": "5e571789-2d77-4580-9142-c4c80d5a336d",
+      "events": 200,
+      "expectedPlayCount": 100,
+      "expectedWatchSeconds": 700,
+      "total": 200,
+      "unpublished": 0,
+      "missing": 0,
+      "processing": 0,
+      "playCount": 100,
+      "watchSeconds": 700,
+      "brokerDeliveries": 200,
+      "uniqueBrokerEvents": 200,
+      "drainMs": 1629,
+      "relayClaims": [
+        {
+          "worker": "recovery-relay-parallel-a",
+          "claimed": 100
+        },
+        {
+          "worker": "recovery-relay-parallel-b",
+          "claimed": 100
+        }
+      ]
+    }
+  ],
+  "passed": true,
+  "runtime": {
+    "node": "v26.8.1",
+    "postgresMode": "docker",
+    "kafka": "3.7.0",
+    "postgres": "postgres (PostgreSQL) 16.16"
+  },
+  "configuration": {
+    "relayBatchSize": 5,
+    "relayPollMs": 50,
+    "maxBatchesPerPoll": 1,
+    "leaseMs": 4000,
+    "kafkaHeapMiB": 256
+  },
+  "finalKafkaLag": [
+    {
+      "partition": 2,
+      "lag": 0
+    },
+    {
+      "partition": 1,
+      "lag": 0
+    },
+    {
+      "partition": 0,
+      "lag": 0
+    }
+  ],
+  "finalIntegrity": {
+    "total": 277,
+    "unpublished": 0,
+    "missing": 0
+  },
+  "postgresContainerRemoved": true,
+  "finishedAt": "2026-11-25T13:18:27.803Z",
+  "sourceSha256": {
+    "backend/apps/event-relay/src/relay.ts": "6d44795bae8ea4998f724f37e375af7c58d1172281300f5c97b1ad77e3543131",
+    "backend/apps/analytics-consumer/src/consumer.ts": "561a3fe78409837aad00432de98b509c517bba705ab705adfe7eec921d7cc08f",
+    "backend/packages/database/src/queries.ts": "0424ac5cfc042cee04e8b0c9f5c143161468e11a316f24f6652f99c01afc8e9c"
+  },
+  "notes": [
+    "Isolated docker PostgreSQL and native Kafka; loopback listeners and fresh data directories.",
+    "At-least-once transport with an idempotent analytics projection; no end-to-end exactly-once claim.",
+    "Synthetic committed outbox fixtures isolate the relay/consumer gate; this is not an API load or production capacity test.",
+    "Kafka/native PostgreSQL temporary data and logs are retained; Docker PostgreSQL data is removed; all services are stopped."
+  ]
+}

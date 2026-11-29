@@ -13,6 +13,8 @@ import {
   useState,
 } from "react";
 import { useAuth } from "./auth-context";
+import { type DiscoveryAttribution, clearDiscoverySelection } from "./discovery-attribution";
+import { DiscoveryPlaybackTracker } from "./discovery-playback";
 import { startPlayback } from "./media-api";
 import {
   type PlaybackAction,
@@ -26,7 +28,8 @@ type PlaybackContextValue = {
   dispatch: Dispatch<PlaybackAction>;
   mediaRef: RefObject<HTMLVideoElement | null>;
   flushRef: RefObject<(() => void) | null>;
-  play: (item: MediaItem, positionMs?: number) => Promise<void>;
+  play: (item: MediaItem, positionMs?: number, attribution?: DiscoveryAttribution) => Promise<void>;
+  reportPlaying: (mediaId: string, requestId: number, sessionId: string | null) => void;
   resume: (item: MediaItem, positionMs: number) => Promise<void>;
   enqueue: (item: MediaItem) => void;
   removeFromQueue: (mediaId: string) => void;
@@ -45,12 +48,21 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   const mediaRef = useRef<HTMLVideoElement>(null);
   const flushRef = useRef<(() => void) | null>(null);
   const requestId = useRef(0);
+  const discoveryPlayback = useRef(new DiscoveryPlaybackTracker());
 
   const play = useCallback(
-    async (item: MediaItem, positionMs?: number) => {
+    async (item: MediaItem, positionMs?: number, attribution?: DiscoveryAttribution) => {
       flushRef.current?.();
       const request = ++requestId.current;
-      dispatch({ type: "PLAY", item, positionMs, sessionPending: Boolean(accessToken) });
+      clearDiscoverySelection();
+      discoveryPlayback.current.begin(request, item.id, accessToken, attribution);
+      dispatch({
+        type: "PLAY",
+        item,
+        positionMs,
+        sessionPending: Boolean(accessToken),
+        requestId: request,
+      });
       setNotice("");
       if (accessToken) {
         const result = await startPlayback(accessToken, item.id);
@@ -77,6 +89,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   const close = () => {
     flushRef.current?.();
     requestId.current++;
+    discoveryPlayback.current.clear();
     dispatch({ type: "CLOSE" });
   };
   const playNext = () => {
@@ -97,6 +110,9 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         mediaRef,
         flushRef,
         play,
+        reportPlaying: (mediaId, requestId, sessionId) => {
+          void discoveryPlayback.current.playing(requestId, mediaId, sessionId);
+        },
         resume: play,
         enqueue,
         removeFromQueue: (mediaId) => dispatch({ type: "REMOVE", mediaId }),

@@ -1,0 +1,13 @@
+{
+  "recordedCommand": "pnpm --filter @streamflow/web exec playwright test --config playwright.followup.local.config.ts demo.e2e.ts --grep \"a creator previews a private upload\" --workers=1",
+  "testTitle": "a creator previews a private upload, resubmits after rejection, and a stale reviewer refreshes before publishing",
+  "result": "1 passed",
+  "runnerDurationSeconds": 44.5,
+  "verificationMode": "real local API and Chromium; existing demo reused; no mocked review responses",
+  "sourceLastRunFile": "frontend/apps/web/.next/playwright-results/.last-run.json",
+  "lastRun": {
+    "status": "passed",
+    "failedTests": []
+  },
+  "temporaryReuseConfigRemoved": true
+}

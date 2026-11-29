@@ -10,6 +10,7 @@ export interface PlaybackState {
   error: string | null;
   expanded: boolean;
   revision: number;
+  requestId: number;
 }
 export const initialPlaybackState: PlaybackState = {
   currentItem: null,
@@ -21,9 +22,16 @@ export const initialPlaybackState: PlaybackState = {
   error: null,
   expanded: false,
   revision: 0,
+  requestId: 0,
 };
 export type PlaybackAction =
-  | { type: "PLAY"; item: MediaItem; positionMs?: number; sessionPending?: boolean }
+  | {
+      type: "PLAY";
+      item: MediaItem;
+      positionMs?: number;
+      sessionPending?: boolean;
+      requestId?: number;
+    }
   | { type: "SESSION"; mediaId: string; sessionId: string; positionMs: number }
   | { type: "SESSION_UNAVAILABLE"; mediaId: string }
   | { type: "ENQUEUE"; item: MediaItem }
@@ -48,6 +56,7 @@ export function playbackReducer(state: PlaybackState, action: PlaybackAction): P
         expanded: true,
         queue: state.queue.filter((item) => item.id !== action.item.id),
         revision: state.revision + 1,
+        requestId: action.requestId ?? state.requestId + 1,
       };
     case "SESSION":
       return state.currentItem?.id !== action.mediaId

@@ -3,6 +3,7 @@ import {
   createDatabase,
   mediaTable,
   outboxEventsTable,
+  processAnalyticsEventAtomic,
   runMigrations,
 } from "@streamflow/database";
 import { type TestDatabaseInstance, startTestDatabase } from "@streamflow/database/test-helper";
@@ -55,6 +56,7 @@ describe("Transactional Outbox Event Relay Integration Tests", () => {
         eventType: "playback.started",
         payload: { mediaId: m1.id, positionMs: 0 },
         status: "PENDING",
+        createdAt: new Date("2026-01-01T00:00:00Z"),
       })
       .returning();
 
@@ -66,6 +68,7 @@ describe("Transactional Outbox Event Relay Integration Tests", () => {
         eventType: "playback.progress",
         payload: { mediaId: m1.id, positionMs: 30000 },
         status: "PENDING",
+        createdAt: new Date("2026-01-01T00:00:01Z"),
       })
       .returning();
 
@@ -77,6 +80,7 @@ describe("Transactional Outbox Event Relay Integration Tests", () => {
         eventType: "playback.started",
         payload: { mediaId: m2.id, positionMs: 0 },
         status: "PENDING",
+        createdAt: new Date("2026-01-01T00:00:02Z"),
       })
       .returning();
 
@@ -124,5 +128,55 @@ describe("Transactional Outbox Event Relay Integration Tests", () => {
     } finally {
       await relay.close();
     }
+  });
+
+  it("replays a claimed event after a crash and applies its analytics projection once", async () => {
+    const [media] = await dbHandle.db
+      .insert(mediaTable)
+      .values({ type: "VIDEO", title: "Replay", slug: "relay-replay", status: "READY" })
+      .returning();
+    const [event] = await dbHandle.db
+      .insert(outboxEventsTable)
+      .values({
+        aggregateType: "playback",
+        aggregateId: media.id,
+        eventType: "playback.started",
+        payload: { mediaId: media.id },
+        status: "PROCESSING",
+        claimedAt: new Date("2026-01-01T00:00:00Z"),
+        leaseExpiresAt: new Date("2026-01-01T00:01:00Z"),
+        leaseToken: "11111111-2222-3333-4444-555555555555",
+      })
+      .returning();
+
+    const applyEvent = (eventId: string) =>
+      processAnalyticsEventAtomic(dbHandle.client, {
+        eventId,
+        mediaId: media.id,
+        consumerGroup: "relay-replay",
+        timestamp: event.createdAt,
+      });
+    // Kafka delivered the event before the original relay could confirm it in PostgreSQL.
+    expect(await applyEvent(event.id)).toEqual({ processed: true });
+
+    const relay = createEventRelay({
+      dbHandle,
+      async publisher([record]) {
+        const replayed = JSON.parse(record.value);
+        expect(replayed.eventId).toBe(event.id);
+        expect(await applyEvent(replayed.eventId)).toEqual({ processed: false });
+      },
+    });
+    try {
+      expect(await relay.pollOnce()).toBe(1);
+      expect(await relay.pollOnce()).toBe(0);
+    } finally {
+      await relay.close();
+    }
+
+    const [stats] = await dbHandle.client`
+      SELECT play_count FROM media_playback_stats WHERE media_id = ${media.id}::uuid
+    `;
+    expect(stats.play_count).toBe(1);
   });
 });

@@ -1,5 +1,7 @@
 "use client";
 
+import { CreatorAnalytics } from "./creator-analytics";
+import { CreatorNotifications } from "./creator-notifications";
 import { CreatorUploadForm } from "./creator-upload-form";
 import { ModerationPage } from "./moderation-ui";
 import { SubmissionDetailView } from "./submission-detail";
@@ -10,6 +12,8 @@ export function MyUploadsRoute() {
     <ModerationPage title="My uploads">
       {(token, userId) => (
         <div key={userId}>
+          <CreatorNotifications token={token} />
+          <CreatorAnalytics token={token} />
           <CreatorUploadForm token={token} />
           <SubmissionList token={token} />
         </div>

@@ -1,0 +1,129 @@
+{
+  "dateUtc": "2026-11-29T10:21:16.439455+00:00",
+  "scope": "authorized local follow-up; only existing Stage B load gateway recreated",
+  "project": "streamflow-stage-b-load",
+  "composeFiles": [
+    "/home/nhonhoa/StreamFlow/infra/compose/compose.stage-b.yaml",
+    "/home/nhonhoa/StreamFlow/infra/compose/compose.stage-b.load.yaml"
+  ],
+  "originalEnvironmentFile": "/tmp/streamflow-p0-compose.env",
+  "originalEnvironmentFilePresent": false,
+  "interpolationProvenance": "required interpolation values recovered in memory from existing project containers; no credentials printed or new env file written",
+  "gatewayBefore": {
+    "id": "96867dd6b54c59e6d2ae80db881ffdcb19beaa5957ab161645b96cdf4404db01",
+    "status": "restarting",
+    "mounts": [
+      {
+        "source": "/home/nhonhoa/StreamFlow/infra/nginx/nginx.conf",
+        "target": "/etc/nginx/nginx.conf"
+      }
+    ]
+  },
+  "gatewayAfter": {
+    "id": "b05d256e12e63286ad9660c1284e3888a71fb06a40d6557aaba8a922c4515d51",
+    "status": "running",
+    "imageId": "sha256:516475cc129da42866742567714ddc681e5eed7b9ee0b9e9c015e464b4221a00",
+    "ports": {
+      "80/tcp": [
+        {
+          "HostIp": "127.0.0.1",
+          "HostPort": "18080"
+        }
+      ]
+    },
+    "mounts": [
+      {
+        "source": "/home/nhonhoa/StreamFlow/infra/nginx/nginx.conf",
+        "target": "/etc/nginx/nginx.conf",
+        "readOnly": true
+      },
+      {
+        "source": "/home/nhonhoa/StreamFlow/infra/nginx/client-rate-limit.load.conf",
+        "target": "/etc/nginx/streamflow-client-rate.conf",
+        "readOnly": true
+      }
+    ]
+  },
+  "nginxConfigTest": {
+    "exitCode": 0,
+    "output": "nginx: the configuration file /etc/nginx/nginx.conf syntax is ok\nnginx: configuration file /etc/nginx/nginx.conf test is successful"
+  },
+  "nginxHealth": {
+    "status": 200,
+    "body": "healthy\n"
+  },
+  "gatewayReadiness": {
+    "status": 200,
+    "body": "{\"status\":\"ready\",\"db\":\"connected\"}"
+  },
+  "directUpstreamReadiness": {
+    "api-1": {
+      "status": "ready",
+      "db": "connected"
+    },
+    "api-2": {
+      "status": "ready",
+      "db": "connected"
+    }
+  },
+  "backingContainerIdentityAndStartTimeUnchanged": true,
+  "backingContainers": {
+    "streamflow-p0-recovered-worker-1795091024": {
+      "id": "d34316d42b2c57e7c7a187722e592f43cb79a4938be24a56d2a7000bfe251756",
+      "startedAt": "2026-11-19T12:23:52.134186491Z"
+    },
+    "streamflow-p0-recovered-api-1795091024": {
+      "id": "57cd24d2a6bc03fe22e0c415773e22c3284005fc296f2d52227b4bebf39516b1",
+      "startedAt": "2026-11-19T12:23:51.770067194Z"
+    },
+    "streamflow-stage-b-load-event-relay-1": {
+      "id": "dfc16ede28db5071bebba10937d20d379db08ec3fd78d4f0e104f40dad499b03",
+      "startedAt": "2026-11-29T09:36:04.054690419Z"
+    },
+    "streamflow-stage-b-load-kafka-1": {
+      "id": "7156716d6965a7482efafe5c90541c4742bb7863132c608e8cd8bb179b697b59",
+      "startedAt": "2026-11-29T09:36:04.049027872Z"
+    },
+    "streamflow-stage-b-load-analytics-consumer-1": {
+      "id": "e02654ae1d3aa190c708637b6c114f6c14cde0c256fccbb7a5f89149ef201c0e",
+      "startedAt": "2026-11-29T09:36:04.052941129Z"
+    },
+    "streamflow-stage-b-load-api-1-1": {
+      "id": "d500bc491a18a3458b103a02b2ac5d117c93534c1694da8a86b1f6e9694ef7a7",
+      "startedAt": "2026-11-29T09:36:04.05549088Z"
+    },
+    "streamflow-stage-b-load-media-worker-1": {
+      "id": "9dc04e7783017c2ab15eb2b29ca4fb7368fcd1aa4ab3e32afaf350301e3fc004",
+      "startedAt": "2026-11-29T09:36:04.053909935Z"
+    },
+    "streamflow-stage-b-load-api-2-1": {
+      "id": "20b433d1f6126aa4e1d68c24d71b86cad3782cd3dbc571ae498da845e9fb9cd3",
+      "startedAt": "2026-11-29T09:36:04.053428252Z"
+    },
+    "streamflow-stage-b-load-migrate-1": {
+      "id": "3709952bbfb237759023b6506e3f94acc0cfb5c0edad1a4f2e83d37ba4d37f97",
+      "startedAt": "2026-11-19T11:17:08.123328992Z"
+    },
+    "streamflow-stage-b-load-createbuckets-1": {
+      "id": "80d602a1ffa478cae492c35d6a3c710eaf87bb977ae2619247f337706de42e5c",
+      "startedAt": "2026-11-19T11:17:08.283139278Z"
+    },
+    "streamflow-stage-b-load-postgres-1": {
+      "id": "8853db4b3eb5921a4b13753f343a205e2e7984521ba81d78559fcc4fb0abd997",
+      "startedAt": "2026-11-29T09:36:04.051031489Z"
+    },
+    "streamflow-stage-b-load-redis-1": {
+      "id": "1ebcd9d137ec183f8e19d1e4f6b9b1b82f7fd0f340b1da983b166480cb09f840",
+      "startedAt": "2026-11-29T09:36:04.042459678Z"
+    },
+    "streamflow-stage-b-load-prometheus-1": {
+      "id": "bc462c287a9bc8c21ea40bca3ce5dd72fc3b74ce67f110b4b7a248e0d4c3043b",
+      "startedAt": "2026-11-19T11:11:47.156977214Z"
+    },
+    "streamflow-stage-b-load-minio-1": {
+      "id": "354c992436a3755e556f3d821f782c9163b9273bc1053bd0abea001de956360d",
+      "startedAt": "2026-11-29T09:36:04.03642281Z"
+    }
+  },
+  "limits": "load overlay retains loopback-only admission bypass; not a public deployment, benchmark, application rollout or migration run"
+}

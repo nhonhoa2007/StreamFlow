@@ -1,7 +1,9 @@
-import type { MediaMetadata, MediaTaskPayload } from "@streamflow/contracts";
+import type { DiscoverySource, MediaMetadata, MediaTaskPayload } from "@streamflow/contracts";
 import { sql } from "drizzle-orm";
 import {
   bigint,
+  check,
+  date,
   index,
   integer,
   jsonb,
@@ -73,6 +75,11 @@ export const mediaTaskStatusEnum = pgEnum("media_task_status", [
 ]);
 export const assetStorageScopeEnum = pgEnum("asset_storage_scope", ["PRIVATE", "PUBLIC"]);
 export const reviewDecisionEnum = pgEnum("review_decision", ["APPROVED", "REJECTED"]);
+export const creatorNotificationKindEnum = pgEnum("creator_notification_kind", [
+  "REVIEW_APPROVED",
+  "REVIEW_REJECTED",
+  "PUBLISHED",
+]);
 export const uploadQuotaReservationStatusEnum = pgEnum("upload_quota_reservation_status", [
   "RESERVED",
   "CHARGED",
@@ -213,6 +220,11 @@ export const favoritesTable = pgTable(
   (table) => [
     primaryKey({ columns: [table.userId, table.mediaId] }),
     index("favorites_media_id_idx").on(table.mediaId),
+    index("favorites_user_created_idx").on(
+      table.userId,
+      table.createdAt.desc(),
+      table.mediaId.desc(),
+    ),
   ],
 );
 
@@ -284,6 +296,56 @@ export const playbackProgressTable = pgTable(
   (table) => [
     primaryKey({ columns: [table.userId, table.mediaId] }),
     index("playback_progress_user_updated_idx").on(table.userId, table.updatedAt.desc()),
+  ],
+);
+
+export const kkphimLibraryTable = pgTable(
+  "kkphim_library",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => usersTable.id, { onDelete: "cascade" }),
+    provider: varchar("provider", { length: 32 }).notNull().default("kkphim"),
+    movieId: varchar("movie_id", { length: 255 }).notNull(),
+    slug: varchar("slug", { length: 255 }).notNull(),
+    title: varchar("title", { length: 255 }).notNull(),
+    posterUrl: text("poster_url"),
+    episodeKey: varchar("episode_key", { length: 255 }),
+    episodeName: varchar("episode_name", { length: 255 }),
+    positionMs: integer("position_ms").notNull().default(0),
+    lastSequence: integer("last_sequence").notNull().default(0),
+    activeSessionId: uuid("active_session_id"),
+    progressUpdatedAt: timestamp("progress_updated_at", { withTimezone: true }),
+    savedAt: timestamp("saved_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex("kkphim_library_owner_movie_idx").on(table.userId, table.provider, table.movieId),
+    index("kkphim_library_owner_saved_idx").on(table.userId, table.savedAt.desc(), table.id.desc()),
+    check("kkphim_library_provider_valid", sql`${table.provider} = 'kkphim'`),
+    check("kkphim_library_position_nonnegative", sql`${table.positionMs} >= 0`),
+    check("kkphim_library_sequence_nonnegative", sql`${table.lastSequence} >= 0`),
+    check(
+      "kkphim_library_episode_identity_consistent",
+      sql`(${table.episodeKey} is null) = (${table.episodeName} is null)`,
+    ),
+  ],
+);
+
+export const kkphimPlaybackSessionsTable = pgTable(
+  "kkphim_playback_sessions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => usersTable.id, { onDelete: "cascade" }),
+    libraryId: uuid("library_id")
+      .notNull()
+      .references(() => kkphimLibraryTable.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("kkphim_playback_sessions_owner_created_idx").on(table.userId, table.createdAt),
   ],
 );
 
@@ -383,6 +445,37 @@ export const mediaReviewsTable = pgTable(
   (table) => [index("media_reviews_media_created_idx").on(table.mediaId, table.createdAt.desc())],
 );
 
+export const creatorNotificationsTable = pgTable(
+  "creator_notifications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    eventKey: varchar("event_key", { length: 255 }).notNull(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => usersTable.id, { onDelete: "cascade" }),
+    mediaId: uuid("media_id").references(() => mediaTable.id, { onDelete: "set null" }),
+    mediaVersion: integer("media_version").notNull(),
+    kind: creatorNotificationKindEnum("kind").notNull(),
+    mediaTitle: varchar("media_title", { length: 255 }).notNull(),
+    message: text("message"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    readAt: timestamp("read_at", { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("creator_notifications_event_key_idx").on(table.eventKey),
+    index("creator_notifications_user_created_idx").on(
+      table.userId,
+      table.createdAt.desc(),
+      table.id.desc(),
+    ),
+    index("creator_notifications_user_read_created_idx").on(
+      table.userId,
+      table.readAt,
+      table.createdAt.desc(),
+    ),
+  ],
+);
+
 export const mediaTasksTable = pgTable(
   "media_tasks",
   {
@@ -449,10 +542,21 @@ export const outboxEventsTable = pgTable(
     eventType: varchar("event_type", { length: 64 }).notNull(),
     payload: jsonb("payload").notNull(),
     status: varchar("status", { length: 20 }).notNull().default("PENDING"),
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
+    leaseToken: uuid("lease_token"),
+    leaseExpiresAt: timestamp("lease_expires_at", { withTimezone: true }),
     publishedAt: timestamp("published_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
-  (table) => [index("outbox_events_status_created_idx").on(table.status, table.createdAt)],
+  (table) => [
+    index("outbox_events_status_created_idx").on(table.status, table.createdAt),
+    index("outbox_events_processing_lease_expiry_idx")
+      .on(table.leaseExpiresAt)
+      .where(sql`${table.status} = 'PROCESSING'`),
+    index("outbox_events_playback_started_created_idx")
+      .on(table.createdAt, table.id)
+      .where(sql`${table.eventType} = 'playback.started'`),
+  ],
 );
 
 export const processedEventsTable = pgTable(
@@ -476,6 +580,144 @@ export const mediaPlaybackStatsTable = pgTable("media_playback_stats", {
   lastPlayedAt: timestamp("last_played_at", { withTimezone: true }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
 });
+
+/** Activation is persisted by the migration; never infer it from an empty projection. */
+export const analyticsProjectionStateTable = pgTable("analytics_projection_state", {
+  projectionName: varchar("projection_name", { length: 64 }).primaryKey(),
+  collectionStartedAt: timestamp("collection_started_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
+
+/** Projection identity is global, even when a Kafka consumer group is changed. */
+export const trendingProcessedEventsTable = pgTable("trending_processed_events", {
+  eventId: uuid("event_id").primaryKey(),
+  processedAt: timestamp("processed_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const mediaPlaybackDailyTable = pgTable(
+  "media_playback_daily",
+  {
+    mediaId: uuid("media_id")
+      .notNull()
+      .references(() => mediaTable.id, { onDelete: "cascade" }),
+    day: date("day", { mode: "string" }).notNull(),
+    playCount: bigint("play_count", { mode: "number" }).notNull().default(0),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.mediaId, table.day] }),
+    index("media_playback_daily_day_media_idx").on(table.day, table.mediaId),
+    check("media_playback_daily_play_count_nonnegative", sql`${table.playCount} >= 0`),
+  ],
+);
+
+/** Per-media creator analytics, retained only for the rolling 30 UTC dates. */
+export const creatorAnalyticsProcessedEventsTable = pgTable(
+  "creator_analytics_processed_events",
+  {
+    eventId: uuid("event_id").primaryKey(),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [index("creator_analytics_processed_events_occurred_idx").on(table.occurredAt)],
+);
+
+export const creatorAnalyticsDailyTable = pgTable(
+  "creator_analytics_daily",
+  {
+    mediaId: uuid("media_id")
+      .notNull()
+      .references(() => mediaTable.id, { onDelete: "cascade" }),
+    day: date("day", { mode: "string" }).notNull(),
+    playCount: bigint("play_count", { mode: "number" }).notNull().default(0),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.mediaId, table.day] }),
+    index("creator_analytics_daily_day_media_idx").on(table.day, table.mediaId),
+    check("creator_analytics_daily_play_count_nonnegative", sql`${table.playCount} >= 0`),
+  ],
+);
+
+/** Analytics retain their identifiers after account/media/session deletion. */
+export const discoveryEventsTable = pgTable(
+  "discovery_events",
+  {
+    eventId: uuid("event_id").primaryKey(),
+    viewId: uuid("view_id").notNull(),
+    source: varchar("source", { length: 20 }).$type<DiscoverySource>().notNull(),
+    eventType: varchar("event_type", { length: 20 })
+      .$type<"impression" | "selection" | "playback">()
+      .notNull(),
+    mediaId: uuid("media_id"),
+    sessionId: uuid("session_id"),
+    experiment: varchar("experiment", { length: 20 }).$type<"control" | "treatment">(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("discovery_events_impression_view_idx")
+      .on(table.viewId)
+      .where(sql`${table.eventType} = 'impression'`),
+    uniqueIndex("discovery_events_selection_view_media_idx")
+      .on(table.viewId, table.mediaId)
+      .where(sql`${table.eventType} = 'selection'`),
+    uniqueIndex("discovery_events_playback_session_idx")
+      .on(table.sessionId)
+      .where(sql`${table.eventType} = 'playback'`),
+    index("discovery_events_created_source_type_idx").on(
+      table.createdAt,
+      table.source,
+      table.eventType,
+    ),
+    check(
+      "discovery_events_source_valid",
+      sql`${table.source} in ('trending', 'recent', 'personalized')`,
+    ),
+    check(
+      "discovery_events_experiment_valid",
+      sql`${table.experiment} is null or ${table.experiment} in ('control', 'treatment')`,
+    ),
+    check(
+      "discovery_events_personalized_experiment",
+      sql`${table.source} <> 'personalized' or ${table.experiment} is not distinct from 'treatment'`,
+    ),
+    check(
+      "discovery_events_shape_valid",
+      sql`(
+        (${table.eventType} = 'impression' and ${table.mediaId} is null and ${table.sessionId} is null)
+        or (${table.eventType} = 'selection' and ${table.mediaId} is not null and ${table.sessionId} is null)
+        or (${table.eventType} = 'playback' and ${table.mediaId} is not null and ${table.sessionId} is not null)
+      )`,
+    ),
+  ],
+);
+
+/** Aggregate pilot request totals contain no account, exposure, or session identifiers. */
+export const recommendationFeedRequestsTable = pgTable(
+  "recommendation_feed_requests",
+  {
+    day: date("day", { mode: "string" }).notNull(),
+    experiment: varchar("experiment", { length: 20 }).$type<"control" | "treatment">().notNull(),
+    source: varchar("source", { length: 20 }).$type<DiscoverySource>().notNull(),
+    requestCount: bigint("request_count", { mode: "number" }).notNull().default(0),
+  },
+  (table) => [
+    primaryKey({ columns: [table.day, table.experiment, table.source] }),
+    check(
+      "recommendation_feed_requests_experiment_valid",
+      sql`${table.experiment} in ('control', 'treatment')`,
+    ),
+    check(
+      "recommendation_feed_requests_source_valid",
+      sql`${table.source} in ('trending', 'recent', 'personalized')`,
+    ),
+    check(
+      "recommendation_feed_requests_personalized_experiment",
+      sql`${table.source} <> 'personalized' or ${table.experiment} = 'treatment'`,
+    ),
+    check("recommendation_feed_requests_count_nonnegative", sql`${table.requestCount} >= 0`),
+  ],
+);
 
 export type UserSelect = typeof usersTable.$inferSelect;
 export type UserInsert = typeof usersTable.$inferInsert;
@@ -516,3 +758,5 @@ export type ProcessedEventSelect = typeof processedEventsTable.$inferSelect;
 export type ProcessedEventInsert = typeof processedEventsTable.$inferInsert;
 export type MediaPlaybackStatsSelect = typeof mediaPlaybackStatsTable.$inferSelect;
 export type MediaPlaybackStatsInsert = typeof mediaPlaybackStatsTable.$inferInsert;
+export type MediaPlaybackDailySelect = typeof mediaPlaybackDailyTable.$inferSelect;
+export type DiscoveryEventSelect = typeof discoveryEventsTable.$inferSelect;

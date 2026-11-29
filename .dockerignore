@@ -12,8 +12,10 @@ coverage
 docs
 scripts
 *.log
+*.tsbuildinfo
 **/node_modules
 **/dist
+**/*.tsbuildinfo
 **/.next
 **/.turbo
 **/.pnpm-store

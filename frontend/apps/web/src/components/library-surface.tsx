@@ -9,6 +9,7 @@ import { fetchHistory } from "../lib/media-api";
 import { usePlayback } from "../lib/playback-context";
 import { ContinueWatching } from "./continue-watching";
 import { FeedbackState } from "./feedback-state";
+import { KkphimSavedMovies } from "./kkphim-saved-movies";
 import { MediaCard } from "./media-card";
 export function LibrarySurface() {
   const { user, accessToken, isLoading, openAuthModal } = useAuth();
@@ -54,6 +55,7 @@ export function LibrarySurface() {
       ) : (
         <div className="space-y-10">
           <ContinueWatching />
+          <KkphimSavedMovies />
           <section>
             <div className="mb-5 flex items-center gap-3">
               <h2 className="text-xl font-semibold">History</h2>

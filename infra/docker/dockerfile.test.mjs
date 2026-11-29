@@ -55,3 +55,10 @@ test("the Docker build includes the shared TypeScript configuration", () => {
   const dockerfile = fs.readFileSync(path.resolve("infra/docker/api.Dockerfile"), "utf-8");
   assert.match(dockerfile, /^COPY\s+.*\btsconfig\.base\.json\b.*\s\.\/\s*$/m);
 });
+
+test("clean Docker builds exclude incremental state together with emitted package files", () => {
+  const ignored = fs.readFileSync(path.resolve(".dockerignore"), "utf-8");
+  // tsc -b may otherwise skip emit after COPY imports host metadata without dist.
+  assert.match(ignored, /^\*\*\/dist$/m);
+  assert.match(ignored, /^\*\*\/\*\.tsbuildinfo$/m);
+});

@@ -43,6 +43,7 @@ export function PlayerShell() {
 
   const mediaId = state.currentItem?.id;
   const revision = state.revision;
+  const playbackRequestId = state.requestId;
   const sessionPending = state.sessionPending;
   useEffect(() => {
     const video = mediaRef.current;
@@ -65,7 +66,12 @@ export function PlayerShell() {
     };
     fetchPlaybackManifest(mediaId)
       .then((result) => {
-        if (cancelled || latest.current.playback.state.revision !== revision) return;
+        if (
+          cancelled ||
+          latest.current.playback.state.revision !== revision ||
+          latest.current.playback.state.requestId !== playbackRequestId
+        )
+          return;
         if (!result.data) {
           fail();
           return;
@@ -97,7 +103,7 @@ export function PlayerShell() {
       video.removeAttribute("src");
       video.load();
     };
-  }, [mediaId, revision, mediaRef, dispatch, sessionPending]);
+  }, [mediaId, revision, mediaRef, dispatch, sessionPending, playbackRequestId]);
 
   function saveProgress(force = false) {
     const { state: current } = latest.current.playback;
@@ -186,7 +192,7 @@ export function PlayerShell() {
           )}
           {/* biome-ignore lint/a11y/useMediaCaption: captions are rendered when the manifest provides a subtitle URL. */}
           <video
-            key={mediaId ?? "empty"}
+            key={`${mediaId ?? "empty"}:${playbackRequestId}`}
             ref={mediaRef}
             controls
             playsInline
@@ -204,6 +210,7 @@ export function PlayerShell() {
             onPlaying={() => {
               setBuffering(false);
               dispatch({ type: "STATUS", status: "playing" });
+              if (item) playback.reportPlaying(item.id, state.requestId, state.sessionId);
             }}
             onWaiting={() => setBuffering(true)}
             onCanPlay={() => setBuffering(false)}

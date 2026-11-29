@@ -1,17 +1,27 @@
 "use client";
 import type { KkphimEpisode } from "@streamflow/contracts";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { updateKkphimPlaybackProgress } from "../lib/kkphim-library-api";
 import { attachKkphimStream } from "../lib/kkphim-stream";
+import { ProgressSync } from "../lib/progress-sync";
 
 export function KkphimEpisodePlayer({
   episode,
   title,
   serverName,
+  accessToken,
+  playbackSessionId,
+  resumePositionMs,
+  onFlushReady,
   onClose,
 }: {
   episode: KkphimEpisode;
   title: string;
   serverName: string;
+  accessToken: string | null;
+  playbackSessionId: string | null;
+  resumePositionMs: number;
+  onFlushReady: (flush: () => Promise<void>) => void;
   onClose: () => void;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -19,18 +29,57 @@ export function KkphimEpisodePlayer({
   const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [progressError, setProgressError] = useState(false);
+  const resumeApplied = useRef(false);
+  const lastSavedPosition = useRef(resumePositionMs);
+  const tracker = useMemo(() => {
+    if (!accessToken || !playbackSessionId) return null;
+    return new ProgressSync(
+      (payload) => updateKkphimPlaybackProgress(accessToken, playbackSessionId, payload),
+      () => setProgressError(true),
+    );
+  }, [accessToken, playbackSessionId]);
+
+  function saveProgress(force = false): Promise<void> {
+    const video = videoRef.current;
+    if (!video || !tracker || mode !== "stream") return Promise.resolve();
+    const positionMs = Math.max(0, Math.floor(video.currentTime * 1000));
+    if (!force && Math.abs(positionMs - lastSavedPosition.current) < 10_000) {
+      return Promise.resolve();
+    }
+    lastSavedPosition.current = positionMs;
+    return tracker.push(positionMs);
+  }
+
+  const saveProgressRef = useRef(saveProgress);
+  saveProgressRef.current = saveProgress;
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: A retry must replace the stream even when its URL is unchanged.
   useEffect(() => {
     setError(false);
     setLoading(true);
+    setProgressError(false);
+    resumeApplied.current = false;
+    lastSavedPosition.current = resumePositionMs;
     const video = videoRef.current;
     if (mode !== "stream" || !video || !episode.streamUrl) return;
     return attachKkphimStream(video, episode.streamUrl, () => {
       setError(true);
       setLoading(false);
     });
-  }, [mode, episode.streamUrl, attempt]);
+  }, [mode, episode.streamUrl, attempt, resumePositionMs]);
+
+  useEffect(() => {
+    const flush = async () => {
+      if (videoRef.current && !videoRef.current.paused) videoRef.current.pause();
+      await saveProgressRef.current(true);
+    };
+    onFlushReady(flush);
+    return () => {
+      void flush();
+      onFlushReady(async () => {});
+    };
+  }, [onFlushReady]);
 
   return (
     <section
@@ -77,7 +126,16 @@ export function KkphimEpisodePlayer({
               aria-label={`${title} — Tập ${episode.name}`}
               onLoadedMetadata={() => {
                 setLoading(false);
-                void videoRef.current?.play().catch(() => {});
+                const video = videoRef.current;
+                if (!resumeApplied.current && video && resumePositionMs > 0) {
+                  const requested = resumePositionMs / 1000;
+                  video.currentTime =
+                    Number.isFinite(video.duration) && video.duration > 0
+                      ? Math.min(requested, Math.max(0, video.duration - 1))
+                      : requested;
+                }
+                resumeApplied.current = true;
+                void video?.play().catch(() => {});
               }}
               onPlaying={() => setLoading(false)}
               onWaiting={() => setLoading(true)}
@@ -86,6 +144,9 @@ export function KkphimEpisodePlayer({
                 setError(true);
                 setLoading(false);
               }}
+              onTimeUpdate={() => void saveProgress()}
+              onPause={() => void saveProgress(true)}
+              onEnded={() => void saveProgress(true)}
             />
           </>
         )}
@@ -119,6 +180,11 @@ export function KkphimEpisodePlayer({
           </div>
         )}
       </div>
+      {progressError && mode === "stream" && (
+        <output className="block px-4 py-2 text-xs text-sf-text-muted">
+          Không thể đồng bộ vị trí tập này. Bạn vẫn có thể tiếp tục xem.
+        </output>
+      )}
       {mode === "embed" && (
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-xs text-sf-text-muted">
           <span>Trình phát dự phòng</span>

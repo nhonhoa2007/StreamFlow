@@ -11,6 +11,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { browserSession } from "./auth-fetch";
+import { clearDiscoverySelection } from "./discovery-attribution";
 import { getApiBaseUrl } from "./media-api";
 
 export interface AuthUser {
@@ -42,6 +43,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const channel = useRef<BroadcastChannel | null>(null);
+  const accountId = auth?.user.id;
+  const discoveryOwner = useRef(accountId);
+
+  useEffect(() => {
+    if (discoveryOwner.current !== accountId) {
+      clearDiscoverySelection();
+      discoveryOwner.current = accountId;
+    }
+  }, [accountId]);
 
   useEffect(() => {
     let active = true;

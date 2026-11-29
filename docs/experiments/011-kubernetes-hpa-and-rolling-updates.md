@@ -1,5 +1,7 @@
 # Experiment 011: Kubernetes Horizontal Pod Autoscaler (HPA) & Rolling Updates
 
+> Evidence scope correction, 2026-11-29: the referenced runner computes HPA decisions and simulates pod/request arrays in JavaScript. It does not contact Kubernetes or K3s. The historical scenarios below describe that simulation; they are not evidence of an actual cluster rollout, readiness isolation or autoscaling. Those checks remain pending on a real cluster.
+
 - **Date:** 2026-11-01
 - **Milestone:** M11 Kubernetes, CI/CD & Deployment Reliability
 - **Environment:** Kubernetes 1.28 / K3s / Linux

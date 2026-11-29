@@ -15,6 +15,7 @@ import { buildHomeSections } from "./home-content";
 import { HomeSections } from "./home-sections";
 import { InfiniteLoadingStatus } from "./infinite-loading-status";
 import { MediaCard } from "./media-card";
+import { TrendingRail } from "./trending-rail";
 export { formatMediaDuration as formatDuration } from "./media-primitives";
 export function CatalogView({
   initialItems = [],
@@ -95,6 +96,7 @@ export function CatalogView({
       )}
       <div className="space-y-10">
         <ContinueWatching />
+        <TrendingRail />
         {children}
         {feature && <HomeSections items={initialItems} />}
       </div>

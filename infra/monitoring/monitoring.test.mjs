@@ -21,16 +21,26 @@ test("monitoring infrastructure contains Prometheus scrape config, alerts, and G
   const alertsContent = fs.readFileSync(alertsPath, "utf-8");
   assert.match(alertsContent, /alert:\s*HighErrorRate/);
   assert.match(alertsContent, /alert:\s*HighP95Latency/);
-  assert.match(alertsContent, /alert:\s*DatabasePoolSaturation/);
+  assert.match(alertsContent, /alert:\s*PostgresConnectionSaturation/);
   assert.match(alertsContent, /alert:\s*QueueLagHigh/);
+  assert.match(alertsContent, /alert:\s*StreamFlowMetricsCollectionFailed/);
 
   // 3. Grafana Dashboard JSON
   const dashContent = fs.readFileSync(dashPath, "utf-8");
   const parsedDash = JSON.parse(dashContent);
   assert.ok(parsedDash.title.includes("StreamFlow"), "Dashboard title must mention StreamFlow");
   assert.ok(Array.isArray(parsedDash.panels), "Dashboard must contain panels array");
-  assert.ok(
-    parsedDash.panels.length >= 4,
-    "Dashboard must contain at least 4 visualization panels",
-  );
+  const expressions = parsedDash.panels.flatMap(({ targets }) => targets.map(({ expr }) => expr));
+  for (const metric of [
+    "postgres_client_sessions",
+    "media_tasks_count",
+    "media_tasks_oldest_age_seconds",
+    "outbox_events_count",
+    "outbox_events_oldest_age_seconds",
+  ]) {
+    assert.ok(
+      expressions.some((expression) => expression.includes(metric)),
+      `Missing ${metric}`,
+    );
+  }
 });

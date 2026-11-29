@@ -11,28 +11,37 @@ groups:
           description: "Elevated 5xx status codes indicate service degradation or unhandled exceptions."
 
       - alert: HighP95Latency
-        expr: histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket[5m])) by (le)) > 0.5
+        expr: histogram_quantile(0.95, sum(rate(http_request_duration_seconds_bucket{method="GET",route="/v1/media"}[5m])) by (le)) > 0.5
         for: 5m
         labels:
           severity: warning
         annotations:
-          summary: "StreamFlow API p95 latency exceeds 500ms"
-          description: "p95 latency is above the SLO threshold of 500ms."
+          summary: "StreamFlow catalog p95 latency exceeds 500ms"
+          description: "Catalog request latency is above the SLO threshold of 500ms."
 
-      - alert: DatabasePoolSaturation
-        expr: db_pool_connections_active / (db_pool_connections_active + db_pool_connections_idle) > 0.85
+      - alert: PostgresConnectionSaturation
+        expr: max(sum without (state) (postgres_client_sessions) / postgres_max_connections) > 0.85
         for: 3m
         labels:
           severity: critical
         annotations:
-          summary: "PostgreSQL connection pool utilization exceeds 85%"
-          description: "Connection pool is approaching exhaustion, risking query timeouts."
+          summary: "PostgreSQL client sessions exceed 85% of max_connections"
+          description: "PostgreSQL is nearing its configured connection limit."
 
       - alert: QueueLagHigh
-        expr: transcode_queue_waiting_jobs > 50
+        expr: max(media_tasks_count{status="pending"}) > 50
         for: 10m
         labels:
           severity: warning
         annotations:
-          summary: "Media transcode queue backlog exceeds 50 waiting jobs for 10m"
-          description: "Media worker throughput is insufficient to process incoming upload volume."
+          summary: "Media task backlog exceeds 50 pending tasks for 10m"
+          description: "Check oldest task age and worker processing rate."
+
+      - alert: StreamFlowMetricsCollectionFailed
+        expr: metrics_collection_success == 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "StreamFlow metrics collector {{ $labels.collector }} is failing"
+          description: "Check the API connection to PostgreSQL and the deployed schema."

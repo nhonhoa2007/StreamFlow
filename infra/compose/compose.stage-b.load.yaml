@@ -1,0 +1,152 @@
+# Add Kafka, an idempotent schema migration, and Prometheus to the Stage B test stack.
+name: streamflow-stage-b-load
+
+x-stage-b-build: &stage-b-build
+  context: ../..
+  dockerfile: infra/docker/api.Dockerfile
+
+x-streamflow-database: &streamflow-database
+  postgres://postgres:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@postgres:5432/streamflow
+
+x-event-environment: &event-environment
+  NODE_ENV: production
+  DATABASE_URL: *streamflow-database
+  KAFKA_BROKERS: kafka:9092
+  KAFKA_PLAYBACK_TOPIC: media-playback-events
+
+x-api-storage: &api-storage
+  API_RATE_LIMIT_MAX: ${API_RATE_LIMIT_MAX:-20000}
+  STORAGE_PUBLIC_ENDPOINT: ${STORAGE_PUBLIC_ENDPOINT:-http://127.0.0.1:19100}
+  STORAGE_PUBLIC_URL: ${STORAGE_PUBLIC_URL:-http://127.0.0.1:19100/streamflow-media-dev}
+
+services:
+  nginx:
+    container_name: !reset null
+    volumes:
+      - ../nginx/client-rate-limit.load.conf:/etc/nginx/streamflow-client-rate.conf:ro
+    ports: !override
+      - "127.0.0.1:18080:80"
+
+  minio:
+    container_name: !reset null
+    ports: !override
+      - "127.0.0.1:19100:9000"
+
+  createbuckets:
+    container_name: !reset null
+
+  postgres:
+    container_name: !reset null
+
+  redis:
+    container_name: !reset null
+
+  api-1:
+    container_name: !reset null
+    environment: *api-storage
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      createbuckets:
+        condition: service_completed_successfully
+
+  api-2:
+    container_name: !reset null
+    environment: *api-storage
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      createbuckets:
+        condition: service_completed_successfully
+
+  media-worker:
+    container_name: !reset null
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      createbuckets:
+        condition: service_completed_successfully
+
+  migrate:
+    build: *stage-b-build
+    command: ["node", "backend/packages/database/dist/src/migrate.js"]
+    environment:
+      DATABASE_URL: *streamflow-database
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [streamflow-net]
+
+  kafka:
+    image: apache/kafka:3.7.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 3
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "kafka:9092", "--list"]
+      interval: 10s
+      timeout: 8s
+      retries: 8
+      start_period: 20s
+    volumes:
+      - streamflow_stage_b_kafka_log_data:/var/lib/kafka/data
+    networks: [streamflow-net]
+    restart: unless-stopped
+
+  event-relay:
+    build: *stage-b-build
+    command: ["node", "backend/apps/event-relay/dist/index.js"]
+    environment:
+      <<: *event-environment
+      EVENT_RELAY_BATCH_SIZE: ${EVENT_RELAY_BATCH_SIZE:-50}
+      EVENT_RELAY_POLL_INTERVAL_MS: ${EVENT_RELAY_POLL_INTERVAL_MS:-1000}
+      EVENT_RELAY_MAX_BATCHES_PER_POLL: ${EVENT_RELAY_MAX_BATCHES_PER_POLL:-10}
+      EVENT_RELAY_MAX_BACKOFF_MS: ${EVENT_RELAY_MAX_BACKOFF_MS:-30000}
+      EVENT_RELAY_LEASE_MS: ${EVENT_RELAY_LEASE_MS:-300000}
+    depends_on:
+      kafka:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks: [streamflow-net]
+    restart: unless-stopped
+
+  analytics-consumer:
+    build: *stage-b-build
+    command: ["node", "backend/apps/analytics-consumer/dist/index.js"]
+    environment:
+      <<: *event-environment
+      KAFKA_CONSUMER_GROUP: ${KAFKA_CONSUMER_GROUP:-streamflow-analytics-group}
+    depends_on:
+      kafka:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks: [streamflow-net]
+    restart: unless-stopped
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    command: ["--config.file=/etc/prometheus/stage-b.yml", "--storage.tsdb.path=/prometheus"]
+    ports:
+      - "127.0.0.1:19090:9090"
+    volumes:
+      - ../monitoring/prometheus.stage-b.yml:/etc/prometheus/stage-b.yml:ro
+      - ../monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - streamflow_stage_b_prometheus_data:/prometheus
+    networks: [streamflow-net]
+
+volumes:
+  streamflow_stage_b_kafka_log_data:
+  streamflow_stage_b_prometheus_data:

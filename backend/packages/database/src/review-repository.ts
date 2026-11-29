@@ -9,6 +9,7 @@ import type {
 } from "@streamflow/contracts";
 import { and, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
 import type { DatabaseHandle } from "./client.js";
+import { insertCreatorNotification } from "./creator-notification-repository.js";
 import { completeMediaTask, insertMediaTask } from "./media-task-repository.js";
 import { mediaTable, usersTable } from "./schema.js";
 import { SubmissionConflictError, findOwnedSubmission } from "./submission-repository.js";
@@ -132,7 +133,7 @@ export async function decideReview(
     if (!user || user.role !== "ADMIN")
       throw new SubmissionConflictError("Administrator role is required");
     const [media] = await tx<ReviewMediaRow[]>`
-      SELECT id, owner_id, version, processing_status, moderation_status, publication_status, processing_run_id
+      SELECT id, title, owner_id, version, processing_status, moderation_status, publication_status, processing_run_id
       FROM media WHERE id = ${input.mediaId}::uuid AND deleted_at IS NULL FOR UPDATE
     `;
     if (!media) throw new Error("Submission not found");
@@ -169,6 +170,19 @@ export async function decideReview(
       await tx`UPDATE media SET moderation_status = 'REJECTED', publication_status = 'UNPUBLISHED', rejection_reason = ${rejectionReason}, updated_at = now()
         WHERE id = ${media.id}::uuid AND version = ${media.version}`;
     }
+    if (media.owner_id) {
+      const approved = input.decision === "APPROVE";
+      await insertCreatorNotification(tx, {
+        userId: media.owner_id,
+        mediaId: media.id,
+        mediaVersion: media.version,
+        kind: approved ? "REVIEW_APPROVED" : "REVIEW_REJECTED",
+        mediaTitle: media.title,
+        message: approved
+          ? "Your upload was approved and is being prepared for publication."
+          : rejectionReason,
+      });
+    }
   });
   const result = await findOwnedSubmission(handle.db, actor, input.mediaId);
   if (!result) throw new Error("Review item disappeared");
@@ -188,7 +202,7 @@ export async function retryPublication(
     if (!user || user.role !== "ADMIN")
       throw new SubmissionConflictError("Administrator role is required");
     const [media] = await tx<ReviewMediaRow[]>`
-      SELECT id, owner_id, version, processing_status, moderation_status, publication_status, processing_run_id
+      SELECT id, title, owner_id, version, processing_status, moderation_status, publication_status, processing_run_id
       FROM media WHERE id = ${input.mediaId}::uuid AND deleted_at IS NULL FOR UPDATE
     `;
     if (!media) throw new Error("Submission not found");
@@ -233,7 +247,7 @@ export async function requestMediaDeletion(
     >`SELECT role FROM users WHERE id = ${actor.id}::uuid`;
     if (!user) throw new Error("Submission not found");
     const [media] = await tx<ReviewMediaRow[]>`
-      SELECT id, owner_id, version, processing_status, moderation_status, publication_status, processing_run_id, deleted_at
+      SELECT id, title, owner_id, version, processing_status, moderation_status, publication_status, processing_run_id, deleted_at
       FROM media WHERE id = ${input.mediaId}::uuid FOR UPDATE
     `;
     if (!media || (user.role !== "ADMIN" && media.owner_id !== actor.id))
@@ -308,7 +322,7 @@ export async function finalizePublication(
 ): Promise<void> {
   await handle.client.begin(async (tx) => {
     const [media] = await tx<ReviewMediaRow[]>`
-      SELECT id, owner_id, version, processing_status, moderation_status, publication_status, processing_run_id, deleted_at
+      SELECT id, title, owner_id, version, processing_status, moderation_status, publication_status, processing_run_id, deleted_at
       FROM media WHERE id = ${input.mediaId}::uuid FOR UPDATE
     `;
     if (
@@ -339,6 +353,16 @@ export async function finalizePublication(
     }
     await tx`UPDATE media SET publication_status = 'PUBLISHED', status = 'READY', published_at = COALESCE(published_at, now()), updated_at = now()
       WHERE id = ${input.mediaId}::uuid AND version = ${input.mediaVersion} AND deleted_at IS NULL`;
+    if (media.owner_id) {
+      await insertCreatorNotification(tx, {
+        userId: media.owner_id,
+        mediaId: media.id,
+        mediaVersion: media.version,
+        kind: "PUBLISHED",
+        mediaTitle: media.title,
+        message: "Your upload is now published and available to viewers.",
+      });
+    }
     await completeMediaTask(tx, input.taskId, input.leaseToken);
     await insertMediaTask(tx, { kind: "INVALIDATE_CACHE", mediaId: input.mediaId });
   });
@@ -346,6 +370,7 @@ export async function finalizePublication(
 
 type ReviewMediaRow = {
   id: string;
+  title: string;
   owner_id: string | null;
   version: number;
   processing_status: string;

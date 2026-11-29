@@ -1,0 +1,100 @@
+{
+  "date": "2026-11-28T17:06:22.195630+00:00",
+  "scope": "isolated standard API Dockerfile build/runtime, not full web acceptance or production capacity",
+  "context": {
+    "snapshot": "/tmp/streamflow-expansion-image-20261129-4rth4t6w",
+    "gitCommit": "884e84712700c504f4d255c31898d60a41ccb032",
+    "snapshotBackendSharedSha256": "fbd8495787dab67b743617a5d4113c0d20211e49c70c588a8c86edcf3cf1dd5e",
+    "tsbuildinfoPresentInSnapshot": [
+      "backend/packages/config/tsconfig.tsbuildinfo",
+      "backend/packages/logger/tsconfig.tsbuildinfo",
+      "frontend/apps/web/tsconfig.tsbuildinfo"
+    ],
+    "imageTag": "streamflow-expansion-verify:20261129"
+  },
+  "checks": {
+    "runtimeUid": 1001,
+    "artifactsAndWorkerImports": true,
+    "ffmpegProbe": {
+      "programs": [],
+      "stream_groups": [],
+      "streams": [
+        {
+          "codec_name": "h264",
+          "width": 64,
+          "height": 64
+        }
+      ]
+    },
+    "migrationSucceeded": true,
+    "migrationJournalCount": 15,
+    "expansionSchema": "creator_analytics_daily|creator_notifications|kkphim_library|recommendation_feed_requests",
+    "migrationRerunSucceeded": true,
+    "http": {
+      "/health/live": {
+        "status": 200,
+        "body": {
+          "status": "ok",
+          "uptime": 2.061282893
+        }
+      },
+      "/health/ready": {
+        "status": 200,
+        "body": {
+          "status": "ready",
+          "db": "connected"
+        }
+      },
+      "/v1/discovery/trending": {
+        "status": 200,
+        "body": {
+          "source": "recent",
+          "fallbackReason": "empty",
+          "collectionStartedAt": "2026-11-28T17:06:26.217Z"
+        }
+      },
+      "/v1/me/creator-analytics": {
+        "status": 401,
+        "body": {
+          "message": "Missing Authorization header",
+          "error": "Unauthorized",
+          "statusCode": 401
+        }
+      },
+      "/v1/me/notifications": {
+        "status": 401,
+        "body": {
+          "message": "Missing Authorization header",
+          "error": "Unauthorized",
+          "statusCode": 401
+        }
+      },
+      "/v1/discovery/recommendations": {
+        "status": 401,
+        "body": {
+          "message": "Missing Authorization header",
+          "error": "Unauthorized",
+          "statusCode": 401
+        }
+      }
+    },
+    "mediaWorkerStarted": true
+  },
+  "cleanup": {
+    "streamflow-expansion-check-20261129-worker": true,
+    "streamflow-expansion-check-20261129-api": true,
+    "streamflow-expansion-check-20261129-redis": true,
+    "streamflow-expansion-check-20261129-pg": true,
+    "streamflow-expansion-check-20261129-net": true
+  },
+  "imageId": "sha256:373704a88ae7ca4d7d4185dfceaca54673bd24b8faafb186ca68e49a9f9d6ce7",
+  "imageConfiguredUser": "nestjs",
+  "limitations": [
+    "Fresh empty synthetic PostgreSQL database; no user-owned data accessed.",
+    "Storage endpoint deliberately unreachable; worker startup only, not a storage/moderation workflow.",
+    "No Kafka broker or consumer functional exercise in this runtime smoke.",
+    "Frontend files were snapshotted but this Dockerfile builds only backend/shared packages.",
+    "No load test, production rollout, hosted CI, or real-user pilot."
+  ],
+  "passed": true
+}

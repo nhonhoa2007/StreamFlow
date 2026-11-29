@@ -1,5 +1,7 @@
 # Experiment 012: Capstone Capacity Planning, Security Hardening & Disaster Recovery
 
+> Evidence scope correction, 2026-11-29: the capacity tiers below are bandwidth models, not measured viewer capacity. Historical WAL/RPO and sub-millisecond recovery claims below do not establish deployment behavior. Use [Experiment 014](014-p0-staging-capacity.md) for measured local capacity and storage recovery, the current logical-restore drill for database checks, and the [recovery runbook](../runbooks/disaster-recovery-and-backup.md) for outstanding scheduling/WAL/off-site requirements.
+
 - **Date:** 2026-11-01
 - **Milestone:** M12 Capstone — Capacity, Security, Review & Portfolio
 - **Environment:** Multi-Cloud Model / Linux / Node.js 22 / PostgreSQL 16

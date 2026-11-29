@@ -64,6 +64,48 @@
       "when": 1794010000002,
       "tag": "0008_upload_quota_reservations",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1795008787418,
+      "tag": "0009_event_relay_leases",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1795613786940,
+      "tag": "0010_trending_discovery",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1795623570875,
+      "tag": "0011_personalized_discovery",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1795626454461,
+      "tag": "0012_jazzy_blacklash",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1795672020712,
+      "tag": "0013_minor_earthquake",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1795673496737,
+      "tag": "0014_previous_iron_fist",
+      "breakpoints": true
     }
   ]
 }

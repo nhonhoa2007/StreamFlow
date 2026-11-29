@@ -9,6 +9,7 @@ services:
       - "80:80"
     volumes:
       - ../nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ../nginx/client-rate-limit.conf:/etc/nginx/streamflow-client-rate.conf:ro
     depends_on:
       api-1:
         condition: service_healthy
@@ -29,6 +30,13 @@ services:
       HOST: 0.0.0.0
       DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@postgres:5432/streamflow
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+      # Per-client admission is enforced at NGINX; this caps aggregate proxy traffic.
+      API_RATE_LIMIT_MAX: ${API_RATE_LIMIT_MAX:-20000}
+      TRENDING_ENABLED: ${TRENDING_ENABLED:-true}
+      TRENDING_MAX_LAG_SECONDS: ${TRENDING_MAX_LAG_SECONDS:-60}
+      RECOMMENDATIONS_ENABLED: ${RECOMMENDATIONS_ENABLED:-false}
+      RECOMMENDATIONS_ROLLOUT_PERCENT: ${RECOMMENDATIONS_ROLLOUT_PERCENT:-10}
+      KAFKA_CONSUMER_GROUP: ${KAFKA_CONSUMER_GROUP:-streamflow-analytics-group}
       REDIS_URL: redis://redis:6379
       CACHE_TTL_SECONDS: 60
       STORAGE_PUBLIC_ENDPOINT: ${STORAGE_PUBLIC_ENDPOINT:-http://127.0.0.1:9000}
@@ -64,6 +72,12 @@ services:
       HOST: 0.0.0.0
       DATABASE_URL: postgres://postgres:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@postgres:5432/streamflow
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+      API_RATE_LIMIT_MAX: ${API_RATE_LIMIT_MAX:-20000}
+      TRENDING_ENABLED: ${TRENDING_ENABLED:-true}
+      TRENDING_MAX_LAG_SECONDS: ${TRENDING_MAX_LAG_SECONDS:-60}
+      RECOMMENDATIONS_ENABLED: ${RECOMMENDATIONS_ENABLED:-false}
+      RECOMMENDATIONS_ROLLOUT_PERCENT: ${RECOMMENDATIONS_ROLLOUT_PERCENT:-10}
+      KAFKA_CONSUMER_GROUP: ${KAFKA_CONSUMER_GROUP:-streamflow-analytics-group}
       REDIS_URL: redis://redis:6379
       CACHE_TTL_SECONDS: 60
       STORAGE_PUBLIC_ENDPOINT: ${STORAGE_PUBLIC_ENDPOINT:-http://127.0.0.1:9000}

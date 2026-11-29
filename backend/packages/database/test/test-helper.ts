@@ -21,9 +21,12 @@ async function findAvailablePort(): Promise<number> {
   });
 }
 
-export async function startTestDatabase(): Promise<TestDatabaseInstance> {
+export async function startTestDatabase(
+  options: { useDocker?: boolean } = {},
+): Promise<TestDatabaseInstance> {
   // 1. Try Testcontainers first if Docker is running
   try {
+    if (options.useDocker === false) throw new Error("Use native PostgreSQL for this fixture");
     const { PostgreSqlContainer } = await import("@testcontainers/postgresql");
     const container = await new PostgreSqlContainer("postgres:16-alpine")
       .withDatabase("streamflow_test")

@@ -1,6 +1,11 @@
 import { execFileSync } from "node:child_process";
 import { createHmac, randomUUID } from "node:crypto";
 import { type Page, expect, test } from "@playwright/test";
+import {
+  AuthResponseSchema,
+  CreatorAnalyticsResponseSchema,
+  SubmissionDetailSchema,
+} from "@streamflow/contracts";
 
 const video = "StreamFlow Demo Video";
 const audio = "StreamFlow Demo Audio";
@@ -20,15 +25,63 @@ async function registerThroughWeb(page: Page) {
 }
 
 async function signInAsDemoAdmin(page: Page) {
+  await signInThroughWeb(
+    page,
+    "demo-admin@streamflow.test",
+    process.env.STREAMFLOW_DEMO_ADMIN_PASSWORD ?? "",
+  );
+}
+
+async function signInThroughWeb(page: Page, email: string, password: string) {
   await page.goto("/");
   await page.getByRole("button", { name: "Sign In", exact: true }).click();
   const auth = page.getByRole("dialog");
-  await auth.getByLabel("Email address").fill("demo-admin@streamflow.test");
-  await auth
-    .getByLabel("Password", { exact: true })
-    .fill(process.env.STREAMFLOW_DEMO_ADMIN_PASSWORD ?? "");
+  await auth.getByLabel("Email address").fill(email);
+  await auth.getByLabel("Password", { exact: true }).fill(password);
   await auth.locator("form").getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+}
+
+async function expectCreatorStats(page: Page, mediaIds: string[]) {
+  const response = page.waitForResponse(
+    (result) => result.url() === `${api}/v1/me/creator-analytics` && result.ok(),
+  );
+  await page.goto("/my-uploads");
+  const received = await response;
+  expect(received.headers()["cache-control"]).toContain("private, no-store");
+  const report = CreatorAnalyticsResponseSchema.parse(await received.json());
+  expect(report.items.map((item) => item.mediaId).sort()).toEqual([...mediaIds].sort());
+  const contentStats = page.getByRole("region", { name: "Content stats" });
+  if (mediaIds.length === 0) {
+    await expect(contentStats.getByText("No creator content yet", { exact: true })).toBeVisible();
+    await expect(contentStats.getByRole("table")).toHaveCount(0);
+    return report;
+  }
+  await expect(contentStats.getByRole("columnheader", { name: "7 UTC days" })).toBeVisible();
+  await expect(contentStats.getByRole("columnheader", { name: "30 UTC days" })).toBeVisible();
+  await expect(contentStats.locator("time")).toHaveAttribute(
+    "datetime",
+    report.collectionStartedAt,
+  );
+  await expect(contentStats.getByRole("row")).toHaveCount(report.items.length + 1);
+  for (const item of report.items) {
+    const row = contentStats.getByRole("row").filter({
+      has: page.getByRole("rowheader", { name: item.title, exact: true }),
+    });
+    await expect(row.getByRole("cell")).toHaveText([
+      String(item.playbackStarts7d),
+      String(item.playbackStarts30d),
+    ]);
+  }
+  for (const [days, complete] of [
+    [7, report.completeSevenDayWindow],
+    [30, report.completeThirtyDayWindow],
+  ] as const) {
+    await expect(
+      contentStats.getByText(`The ${days}-day window is still building`, { exact: false }),
+    ).toHaveCount(complete ? 0 : 1);
+  }
+  return report;
 }
 
 async function openSample(page: Page, title: string) {
@@ -73,6 +126,7 @@ function expireJwt(header: string) {
 test("a guest can discover and play the generated HLS video and audio", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Discover", exact: true })).toBeVisible();
+  await openSample(page, video);
   await playSample(page, video, "Watch now", 0.1);
   await page.getByRole("button", { name: "Stop playback" }).click();
   await openSample(page, audio);
@@ -195,7 +249,7 @@ test("playlist changes recover from a stale reorder and persist through refresh"
   await expect(page.getByText("No playlists yet.")).toBeVisible();
 });
 
-test("a creator previews a private upload, resubmits after rejection, and publishes after review", async ({
+test("a creator previews a private upload, resubmits after rejection, and a stale reviewer refreshes before publishing", async ({
   browser,
   page,
   request,
@@ -243,11 +297,15 @@ test("a creator previews a private upload, resubmits after rejection, and publis
   expect((await request.get(directObject.href)).status()).toBe(403);
   const manifestPath = `${api}/v1/playback/${upload.mediaId}/manifest`;
   expect((await request.get(manifestPath)).status()).toBe(404);
-  const other = await request.post(`${api}/v1/auth/register`, {
-    data: { email: `${randomUUID()}@streamflow.test`, password: `Smoke-${randomUUID()}-1` },
-  });
+  const otherCredentials = {
+    email: `${randomUUID()}@streamflow.test`,
+    password: `Smoke-${randomUUID()}-1`,
+  };
+  const other = await request.post(`${api}/v1/auth/register`, { data: otherCredentials });
   expect(other.status()).toBe(201);
-  const otherAuth = { Authorization: `Bearer ${(await other.json()).accessToken}` };
+  const otherAuth = {
+    Authorization: `Bearer ${AuthResponseSchema.parse(await other.json()).accessToken}`,
+  };
   expect(
     (await request.get(`${api}/v1/me/media/${upload.mediaId}`, { headers: otherAuth })).status(),
   ).toBe(404);
@@ -259,15 +317,41 @@ test("a creator previews a private upload, resubmits after rejection, and publis
     const reviewer = await admin.newPage();
     await signInAsDemoAdmin(reviewer);
     await reviewer.goto("/admin/reviews");
+    const reviewUrl = `${api}/v1/admin/reviews/${upload.mediaId}`;
+    const originalReviewResponse = reviewer.waitForResponse(
+      (response) => response.url() === reviewUrl && response.ok(),
+    );
     await reviewer.getByRole("link", { name: new RegExp(title) }).click();
+    const originalReview = SubmissionDetailSchema.parse(
+      await (await originalReviewResponse).json(),
+    );
     await expect(reviewer.getByText(ownerEmail, { exact: true })).toBeVisible();
     await playPrivatePreview(reviewer, "Video");
-    await reviewer.getByLabel("Rejection reason").fill("Please update the title");
-    await reviewer.getByRole("button", { name: "Reject upload" }).click();
-    await expect(reviewer.getByText("Rejected", { exact: true })).toBeVisible();
+    // A second tab rejects the submission while the first retains its original version.
+    const rejectingReviewer = await admin.newPage();
+    try {
+      await rejectingReviewer.goto(`/admin/reviews/${upload.mediaId}`);
+      await rejectingReviewer.getByLabel("Rejection reason").fill("Please update the title");
+      await rejectingReviewer.getByRole("button", { name: "Reject upload" }).click();
+      await expect(rejectingReviewer.getByText("Rejected", { exact: true })).toBeVisible();
+    } finally {
+      await rejectingReviewer.close();
+    }
 
     await page.reload();
     await expect(page.getByText("Please update the title", { exact: true })).toBeVisible();
+    await page.goto("/my-uploads");
+    const creatorNotifications = page.getByRole("region", { name: "Notifications" });
+    const rejectionNotice = creatorNotifications.getByRole("listitem").filter({ hasText: title });
+    await expect(
+      rejectionNotice.getByText("Upload needs changes:", { exact: false }),
+    ).toBeVisible();
+    await expect(
+      rejectionNotice.getByText("Please update the title", { exact: true }),
+    ).toBeVisible();
+    await rejectionNotice.getByRole("button", { name: "Mark as read" }).click();
+    await expect(rejectionNotice.getByText("Read", { exact: true })).toBeVisible();
+    await page.goto(`/my-uploads/${upload.mediaId}`);
     await page.getByRole("button", { name: "Edit details" }).click();
     const revised = `${title} revised`;
     await page.getByLabel("Title", { exact: true }).fill(revised);
@@ -275,8 +359,32 @@ test("a creator previews a private upload, resubmits after rejection, and publis
     await expect(page.getByRole("heading", { name: revised, exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Resubmit for review" }).click();
     await expect(page.getByText("Pending review", { exact: true })).toBeVisible();
-    await reviewer.reload();
+    await expect(reviewer.getByRole("heading", { name: title, exact: true })).toBeVisible();
+    const staleDecision = reviewer.waitForResponse(
+      (response) => response.url() === `${reviewUrl}/approve` && response.status() === 409,
+    );
+    const latestReviewResponse = reviewer.waitForResponse(
+      (response) => response.url() === reviewUrl && response.ok(),
+    );
     await reviewer.getByRole("button", { name: "Approve and publish" }).click();
+    expect((await staleDecision).request().postDataJSON()).toEqual({
+      expectedVersion: originalReview.version,
+    });
+    const latestReview = SubmissionDetailSchema.parse(await (await latestReviewResponse).json());
+    expect(latestReview.version).toBeGreaterThan(originalReview.version);
+    expect(latestReview.title).toBe(revised);
+    await expect(reviewer.getByRole("main").getByRole("alert")).toContainText(
+      "Refreshing the latest submission.",
+    );
+    await expect(reviewer.getByRole("heading", { name: revised, exact: true })).toBeVisible();
+    await expect(reviewer.getByRole("heading", { name: title, exact: true })).toHaveCount(0);
+    const currentDecision = reviewer.waitForResponse(
+      (response) => response.url() === `${reviewUrl}/approve` && response.status() === 201,
+    );
+    await reviewer.getByRole("button", { name: "Approve and publish" }).click();
+    expect((await currentDecision).request().postDataJSON()).toEqual({
+      expectedVersion: latestReview.version,
+    });
     await expect(reviewer.getByText("Published", { exact: true })).toBeVisible({ timeout: 30_000 });
     const manifest = await request.get(manifestPath);
     expect(manifest.ok()).toBe(true);
@@ -288,6 +396,28 @@ test("a creator previews a private upload, resubmits after rejection, and publis
       await playSample(guest, revised, "Watch now", 0.1);
     } finally {
       await guest.close();
+    }
+
+    await expectCreatorStats(page, [upload.mediaId]);
+    const videoNotifications = page.getByRole("region", { name: "Notifications" });
+    await expect(
+      videoNotifications.getByText(`Upload approved: ${revised}`, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      videoNotifications.getByText(`Upload published: ${revised}`, { exact: true }),
+    ).toBeVisible();
+    expect((await request.get(`${api}/v1/me/creator-analytics`)).status()).toBe(401);
+    const otherStats = await request.get(`${api}/v1/me/creator-analytics`, { headers: otherAuth });
+    expect(otherStats.ok()).toBe(true);
+    expect(CreatorAnalyticsResponseSchema.parse(await otherStats.json()).items).toEqual([]);
+    const outsider = await browser.newContext({ baseURL: web });
+    try {
+      const outsiderPage = await outsider.newPage();
+      await signInThroughWeb(outsiderPage, otherCredentials.email, otherCredentials.password);
+      await expectCreatorStats(outsiderPage, []);
+      await expect(outsiderPage.getByText(revised, { exact: true })).toHaveCount(0);
+    } finally {
+      await outsider.close();
     }
 
     await page.goto("/my-uploads");
@@ -321,10 +451,19 @@ test("a creator previews a private upload, resubmits after rejection, and publis
     });
     await playPrivatePreview(page, "Audio");
     const audioId = new URL(page.url()).pathname.split("/").pop();
+    if (!audioId) throw new Error("The uploaded audio must have a media ID");
     await reviewer.goto(`/admin/reviews/${audioId}`);
     await playPrivatePreview(reviewer, "Audio");
     await reviewer.getByRole("button", { name: "Approve and publish" }).click();
     await expect(reviewer.getByText("Published", { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expectCreatorStats(page, [upload.mediaId, audioId]);
+    const audioNotifications = page.getByRole("region", { name: "Notifications" });
+    await expect(
+      audioNotifications.getByText(`Upload approved: ${audioTitle}`, { exact: true }),
+    ).toBeVisible();
+    await expect(
+      audioNotifications.getByText(`Upload published: ${audioTitle}`, { exact: true }),
+    ).toBeVisible();
     await page.goto(`/media/${audioId}`);
     await playSample(page, audioTitle, "Listen now", 0.1);
     await page.getByRole("button", { name: "Stop playback" }).click();
@@ -344,6 +483,20 @@ test("a creator previews a private upload, resubmits after rejection, and publis
         timeout: 20_000,
       })
       .toBe(true);
+    await expectCreatorStats(page, [upload.mediaId]);
+    await expect(
+      page.getByRole("region", { name: "Content stats" }).getByRole("rowheader", {
+        name: audioTitle,
+        exact: true,
+      }),
+    ).toHaveCount(0);
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(page.getByRole("region", { name: "Content stats" })).toHaveCount(0);
+    await signInThroughWeb(page, otherCredentials.email, otherCredentials.password);
+    await expectCreatorStats(page, []);
+    await expect(
+      page.getByRole("region", { name: "Content stats" }).getByText(revised, { exact: true }),
+    ).toHaveCount(0);
   } finally {
     await admin.close();
   }

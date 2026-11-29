@@ -3,7 +3,7 @@
 - **Target Systems:** PostgreSQL Primary Cluster, MinIO/S3 Media Storage, Redis State
 - **Target Objectives:** RPO < 1 Hour | RTO < 30 Minutes
 - **Author:** StreamFlow SRE & Data Reliability Team
-- **Status:** Active / Production Ready
+- **Status:** Recovery procedure. Backup scheduling and off-site copies require deployment verification.
 
 ---
 
@@ -19,28 +19,28 @@
 ## 2. Automated Backup Architecture
 
 ### 2.1 Daily Full Logical Backups
-Executed every midnight UTC via scheduled cron or Kubernetes CronJob inside the database container:
+Configure a midnight UTC cron or Kubernetes CronJob to run a full logical backup. Create the backup directory and mount its destination separately from the database data volume. The repository does not provision that schedule.
 ```bash
 docker compose -f infra/compose/compose.stage-b.yaml exec -T postgres \
   pg_dump -U postgres -d streamflow -F c -b -v -f /var/lib/postgresql/data/backups/streamflow_$(date +%Y%m%d_%H%M%S).dump
 ```
 
 ### 2.2 Continuous Write-Ahead Log (WAL) Archiving
-PostgreSQL configured with `wal_level = replica` and `archive_mode = on`:
+For point-in-time recovery, configure `wal_level = replica`, `archive_mode = on` and a physical base backup. Verify archived WAL reaches the recovery location before relying on the one-hour RPO.
 ```ini
 archive_command = 'test ! -f /wal_archives/%f && cp %p /wal_archives/%f'
 archive_timeout = 300 # Flush WAL segment every 5 minutes
 ```
 
 ### 2.3 Media Object Storage Disaster Recovery
-Video source files, HLS rendition playlists, segments (`.ts`), and thumbnails stored in MinIO/S3 are synchronized to an off-site disaster recovery bucket every 30 minutes:
+Schedule copies of both the public bucket and the private source/preview bucket. Run `mc` from a maintained tools container with the source and recovery aliases configured. A 30-minute schedule is a starting point to validate against the RPO.
 ```bash
-docker compose -f infra/compose/compose.stage-b.yaml exec -T createbuckets \
-  mc mirror --overwrite local/streamflow-media-dev remote-dr/streamflow-media-backup
+mc mirror --overwrite local/streamflow-media-dev remote-dr/streamflow-media-backup
+mc mirror --overwrite local/streamflow-media-dev-private remote-dr/streamflow-media-private-backup
 ```
 
 ### 2.4 Off-Site Redundancy
-All database backup dumps and WAL segments are encrypted via AES-256 and synchronized to a secondary geographical cloud region (e.g. Cloudflare R2 or AWS S3 Glacier).
+Configure encryption, access controls and off-site synchronization for database backups, WAL and both object buckets. Record the actual storage policy and last successful copy in the deployment evidence.
 
 ---
 
@@ -87,8 +87,8 @@ Use case: Primary host server unrecoverable; spin up replacement cluster from cl
    ```
 4. Synchronize media assets from DR object storage:
    ```bash
-   docker compose -f infra/compose/compose.stage-b.yaml exec -T createbuckets \
-     mc mirror --overwrite remote-dr/streamflow-media-backup local/streamflow-media-dev
+   mc mirror --overwrite remote-dr/streamflow-media-backup local/streamflow-media-dev
+   mc mirror --overwrite remote-dr/streamflow-media-private-backup local/streamflow-media-dev-private
    ```
 5. Run migrations to verify schema parity:
    ```bash
@@ -103,13 +103,12 @@ Use case: Primary host server unrecoverable; spin up replacement cluster from cl
 
 ## 4. Periodic DR Drill Checklist
 
-Every quarter, the engineering team executes the automated disaster recovery drill:
-1. Run drill simulation:
+Run a recovery drill after storage/schema changes and periodically for the deployed system.
+
+1. Check the isolated PostgreSQL backup path with locally installed `initdb`, `postgres`, `createdb`, `pg_dump` and `pg_restore` from the same major version. Build `@streamflow/database` first. The script creates a temporary native cluster, writes a real custom-format dump and restores it into a second database. It compares all public tables and verifies a post-backup row is absent.
    ```bash
    node scripts/dr-backup-restore-drill.mjs
    ```
-2. Verify all 3 metrics pass:
-   - Checksum matching (100% byte fidelity in PostgreSQL).
-   - RTO under 30 minutes.
-   - RPO under 1 hour.
-3. Record drill results in `docs/postmortems/`.
+2. Read the JSON report for the restored data checksum, table/row counts, elapsed restore time and age of the selected backup at simulated recovery. Its RPO/RTO results cover this isolated dataset and backup point.
+3. For deployment recovery, restore a representative database and both buckets into an isolated replacement stack. Verify published HLS, owner-only private preview and a fresh upload/review/publication cycle. Compare the latest recoverable write with the incident timestamp and measure time until the whole service is usable. Check public/private access policies and deletion/purge behavior after restore.
+4. Record deployment RPO/RTO, object checksums, test outcomes and any unverified provider configuration in the capacity experiment or a postmortem.

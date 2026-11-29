@@ -19,3 +19,8 @@ export * from "./submission-repository.js";
 export * from "./media-task-repository.js";
 export * from "./upload-quota-repository.js";
 export * from "./review-repository.js";
+export * from "./discovery-repository.js";
+export * from "./recommendation-repository.js";
+export * from "./kkphim-library-repository.js";
+export * from "./creator-notification-repository.js";
+export * from "./creator-analytics-repository.js";

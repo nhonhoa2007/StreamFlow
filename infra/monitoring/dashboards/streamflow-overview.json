@@ -2,7 +2,7 @@
   "title": "StreamFlow Production Service Overview",
   "uid": "streamflow-overview",
   "schemaVersion": 38,
-  "version": 1,
+  "version": 2,
   "refresh": "10s",
   "panels": [
     {
@@ -51,25 +51,61 @@
     },
     {
       "id": 4,
-      "title": "PostgreSQL Connection Pool Saturation",
+      "title": "PostgreSQL Client Connection Utilization",
       "type": "gauge",
       "gridPos": { "h": 8, "w": 6, "x": 12, "y": 8 },
       "targets": [
         {
-          "expr": "db_pool_connections_active / (db_pool_connections_active + db_pool_connections_idle) * 100",
-          "legendFormat": "Pool Saturation %"
+          "expr": "max(sum without (state) (postgres_client_sessions) / postgres_max_connections) * 100",
+          "legendFormat": "Connections in use (%)"
         }
       ]
     },
     {
       "id": 5,
-      "title": "Media Transcode Queue Backlog",
-      "type": "stat",
+      "title": "Media Tasks by Status",
+      "type": "timeseries",
       "gridPos": { "h": 8, "w": 6, "x": 18, "y": 8 },
       "targets": [
         {
-          "expr": "transcode_queue_waiting_jobs",
-          "legendFormat": "Waiting Jobs"
+          "expr": "max by (status) (media_tasks_count)",
+          "legendFormat": "{{status}}"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Media Task Backlog Age (Seconds)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 16 },
+      "targets": [
+        {
+          "expr": "max by (status) (media_tasks_oldest_age_seconds)",
+          "legendFormat": "Oldest {{status}} task"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Outbox Events by Status",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 16 },
+      "targets": [
+        {
+          "expr": "max by (status) (outbox_events_count)",
+          "legendFormat": "{{status}}"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Outbox Backlog Age (Seconds)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 16 },
+      "targets": [
+        {
+          "expr": "max by (status) (outbox_events_oldest_age_seconds)",
+          "legendFormat": "Oldest {{status}} event"
         }
       ]
     }

@@ -12,9 +12,51 @@ interface RequestCounterEntry {
 interface HistogramEntry {
   method: string;
   route: string;
-  bucketCounts: number[]; // Index maps to durationBuckets
+  bucketCounts: number[];
   sum: number;
   count: number;
+}
+
+interface BacklogRow {
+  status: string;
+  count: number;
+  oldest_age_seconds: number;
+}
+
+function gauge(name: string, help: string, samples: string[]): string[] {
+  return [
+    `# HELP ${name} ${help}`,
+    `# TYPE ${name} gauge`,
+    ...samples.map((sample) => `${name}${sample}`),
+  ];
+}
+
+function backlogMetrics(
+  name: string,
+  description: string,
+  statuses: readonly string[],
+  rows: BacklogRow[],
+): string[] {
+  const readings = statuses.map((status) => {
+    const row = rows.find((row) => row.status === status);
+    return {
+      labels: `{status="${status.toLowerCase()}"}`,
+      count: row?.count ?? 0,
+      age: row?.oldest_age_seconds ?? 0,
+    };
+  });
+  return [
+    ...gauge(
+      `${name}_count`,
+      `Number of ${description} by status`,
+      readings.map(({ labels, count }) => `${labels} ${count}`),
+    ),
+    ...gauge(
+      `${name}_oldest_age_seconds`,
+      `Age in seconds since creation of the oldest ${description} item by status`,
+      readings.map(({ labels, age }) => `${labels} ${age}`),
+    ),
+  ];
 }
 
 @Injectable()
@@ -59,11 +101,10 @@ export class MetricsService {
     histEntry.count += 1;
     histEntry.sum += durationSeconds;
 
-    for (let i = 0; i < this.durationBuckets.length; i++) {
-      if (durationSeconds <= this.durationBuckets[i]) {
-        histEntry.bucketCounts[i] += 1;
-      }
-    }
+    const bucketIndex = this.durationBuckets.findIndex(
+      (upperBound) => durationSeconds <= upperBound,
+    );
+    if (bucketIndex !== -1) histEntry.bucketCounts[bucketIndex] += 1;
   }
 
   async getMetricsText(): Promise<string> {
@@ -111,58 +152,83 @@ export class MetricsService {
       lines.push('http_request_duration_seconds_count{method="GET",route="/"} 0');
     }
 
-    // 3. Database pool connection gauges (USE signals)
-    lines.push("# HELP db_pool_connections_active Number of active database connections in pool");
-    lines.push("# TYPE db_pool_connections_active gauge");
-    lines.push("# HELP db_pool_connections_idle Number of idle database connections in pool");
-    lines.push("# TYPE db_pool_connections_idle gauge");
-
-    try {
-      const [poolRow] = await this.databaseHandle.client`
-        SELECT count(*)::int as active FROM pg_stat_activity WHERE state = 'active'
-      `;
-      const active = Number(poolRow?.active || 1);
-      const idle = Math.max(0, 10 - active);
-      lines.push(`db_pool_connections_active ${active}`);
-      lines.push(`db_pool_connections_idle ${idle}`);
-    } catch {
-      lines.push("db_pool_connections_active 1");
-      lines.push("db_pool_connections_idle 9");
-    }
-
-    // 4. Transcode queue backlog gauges
-    lines.push("# HELP transcode_queue_waiting_jobs Number of transcode jobs waiting in queue");
-    lines.push("# TYPE transcode_queue_waiting_jobs gauge");
-    lines.push("# HELP transcode_queue_active_jobs Number of transcode jobs currently processing");
-    lines.push("# TYPE transcode_queue_active_jobs gauge");
-
-    try {
-      const [jobsRow] = await this.databaseHandle.client`
-        SELECT
-          count(*) FILTER (WHERE status = 'QUEUED')::int as waiting,
-          count(*) FILTER (WHERE status = 'PROCESSING')::int as active
-        FROM transcode_jobs
-      `;
-      lines.push(`transcode_queue_waiting_jobs ${Number(jobsRow?.waiting || 0)}`);
-      lines.push(`transcode_queue_active_jobs ${Number(jobsRow?.active || 0)}`);
-    } catch {
-      lines.push("transcode_queue_waiting_jobs 0");
-      lines.push("transcode_queue_active_jobs 0");
-    }
-
-    // 5. Outbox events pending gauge
-    lines.push("# HELP outbox_events_pending_count Number of pending un-relayed outbox events");
-    lines.push("# TYPE outbox_events_pending_count gauge");
-
-    try {
-      const [outboxRow] = await this.databaseHandle.client`
-        SELECT count(*)::int as pending FROM outbox_events WHERE status = 'PENDING'
-      `;
-      lines.push(`outbox_events_pending_count ${Number(outboxRow?.pending || 0)}`);
-    } catch {
-      lines.push("outbox_events_pending_count 0");
+    const collectors = [
+      ["postgres", this.collectPostgres()],
+      ["media_tasks", this.collectMediaTasks()],
+      ["outbox", this.collectOutbox()],
+    ] as const;
+    const results = await Promise.allSettled(collectors.map(([, collection]) => collection));
+    lines.push(
+      ...gauge(
+        "metrics_collection_success",
+        "Whether the named collector completed successfully for this scrape",
+        results.map(
+          (result, index) =>
+            `{collector="${collectors[index][0]}"} ${result.status === "fulfilled" ? 1 : 0}`,
+        ),
+      ),
+    );
+    for (const result of results) {
+      if (result.status === "fulfilled") lines.push(...result.value);
     }
 
     return `${lines.join("\n")}\n`;
+  }
+
+  private async collectPostgres(): Promise<string[]> {
+    const [row] = await this.databaseHandle.client<
+      { active: number; idle: number; total: number; max_connections: number }[]
+    >`
+      SELECT
+        count(*) FILTER (WHERE state = 'active')::int AS active,
+        count(*) FILTER (WHERE state = 'idle')::int AS idle,
+        count(*)::int AS total,
+        current_setting('max_connections')::int AS max_connections
+      FROM pg_stat_activity
+      WHERE backend_type = 'client backend'
+    `;
+    return [
+      ...gauge("postgres_client_sessions", "PostgreSQL client sessions on the server by state", [
+        `{state="active"} ${row.active}`,
+        `{state="idle"} ${row.idle}`,
+        `{state="other"} ${row.total - row.active - row.idle}`,
+      ]),
+      ...gauge("postgres_max_connections", "Configured PostgreSQL server connection limit", [
+        ` ${row.max_connections}`,
+      ]),
+    ];
+  }
+
+  private async collectMediaTasks(): Promise<string[]> {
+    const rows = await this.databaseHandle.client<(BacklogRow & { transcode_count: number })[]>`
+      SELECT status, count(*)::int AS count,
+        EXTRACT(EPOCH FROM now() - min(created_at))::float8 AS oldest_age_seconds,
+        count(*) FILTER (WHERE kind = 'TRANSCODE')::int AS transcode_count
+      FROM media_tasks
+      WHERE status IN ('PENDING', 'CLAIMED')
+      GROUP BY status
+    `;
+    const waiting = rows.find((row) => row.status === "PENDING")?.transcode_count ?? 0;
+    const claimed = rows.find((row) => row.status === "CLAIMED")?.transcode_count ?? 0;
+    return [
+      ...backlogMetrics("media_tasks", "media tasks", ["PENDING", "CLAIMED"], rows),
+      ...gauge("transcode_queue_waiting_jobs", "Pending transcode media tasks", [` ${waiting}`]),
+      ...gauge("transcode_queue_active_jobs", "Claimed transcode media tasks", [` ${claimed}`]),
+    ];
+  }
+
+  private async collectOutbox(): Promise<string[]> {
+    const rows = await this.databaseHandle.client<BacklogRow[]>`
+      SELECT status, count(*)::int AS count,
+        EXTRACT(EPOCH FROM now() - min(created_at))::float8 AS oldest_age_seconds
+      FROM outbox_events
+      WHERE status IN ('PENDING', 'PROCESSING')
+      GROUP BY status
+    `;
+    const pending = rows.find((row) => row.status === "PENDING")?.count ?? 0;
+    return [
+      ...backlogMetrics("outbox_events", "outbox events", ["PENDING", "PROCESSING"], rows),
+      ...gauge("outbox_events_pending_count", "Pending outbox events", [` ${pending}`]),
+    ];
   }
 }

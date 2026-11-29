@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  findKkphimEpisode,
   firstPlayableEpisode,
   kkphimHref,
   readKkphimQuery,
@@ -35,6 +36,49 @@ describe("KKPhim selection", () => {
     expect(selectKkphimServer(servers, 1, "tap-2")).toEqual({ serverIndex: 1, episodeIndex: 1 });
     expect(selectKkphimServer(servers, 1, "tap-99")).toEqual({ serverIndex: 1, episodeIndex: 0 });
     expect(selectKkphimServer(servers, 8, "tap-2")).toBeNull();
+  });
+
+  it("restores an episode by provider slug after server order and stream URLs change", () => {
+    const currentServers = [
+      {
+        name: "Mirror B",
+        episodes: [
+          {
+            name: "Episode 2",
+            slug: "episode-2",
+            streamUrl: "https://new.test/b.m3u8",
+            embedUrl: null,
+          },
+        ],
+      },
+      {
+        name: "Mirror A",
+        episodes: [
+          {
+            name: "Episode 1",
+            slug: "episode-1",
+            streamUrl: "https://new.test/a.m3u8",
+            embedUrl: null,
+          },
+        ],
+      },
+    ];
+
+    expect(findKkphimEpisode(currentServers, "episode-1")).toEqual({
+      serverIndex: 1,
+      episodeIndex: 0,
+    });
+  });
+
+  it("does not resume a saved episode while its source is temporarily unavailable", () => {
+    const unavailable = [
+      {
+        name: "Mirror A",
+        episodes: [{ name: "Episode 1", slug: "episode-1", streamUrl: null, embedUrl: null }],
+      },
+    ];
+
+    expect(findKkphimEpisode(unavailable, "episode-1")).toBeNull();
   });
 
   it("normalizes page and query inputs before creating pagination links", () => {

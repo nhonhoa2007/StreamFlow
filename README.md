@@ -4,6 +4,8 @@ StreamFlow is a Video on Demand (VOD) and media streaming platform built as an e
 
 For the full 24-week engineering curriculum, see [StreamFlow Advanced Roadmap](./StreamFlow_Advanced_Roadmap%20(3).md).
 
+For current product progress, use the [expansion roadmap](docs/streamflow-expansion-roadmap.md) and [local acceptance/release procedure](docs/runbooks/expansion-release.md). This iteration is local only; remote deployment and a real-user recommendation experiment remain future work.
+
 ---
 
 ## 3-Minute Executive Overview
@@ -13,8 +15,8 @@ For the full 24-week engineering curriculum, see [StreamFlow Advanced Roadmap](.
   - **Zero Dual-Write Hazard:** Domain operations write business state and outbox events in a single PostgreSQL ACID transaction. The asynchronous **Event Relay** guarantees at-least-once delivery to Kafka.
   - **Thundering Herd Immunity:** Cache misses under concurrency are coalesced via **Singleflight in-flight promise deduplication**: 100 simultaneous misses trigger exactly 1 database query.
   - **High Availability & Fail-Open:** All cache operations fail-open gracefully to PostgreSQL during Redis outages with 0 HTTP 500 errors. NGINX L7 proxy provides passive failover across stateless replicas.
-  - **Zero-Downtime Rolling Deployment:** Kubernetes Deployments enforce `maxSurge: 1, maxUnavailable: 0` with HTTP `/health/live` and `/health/ready` probes and Horizontal Pod Autoscaling (HPA).
-- **Tested Scale:** Capacity modeled for 10,000 concurrent streaming viewers at 3 Mbps (30 Gbps raw peak egress, reduced by 95% CDN caching to 1.5 Gbps origin bandwidth).
+- **Kubernetes Deployment Configuration:** Manifests define `maxSurge: 1, maxUnavailable: 0`, separate readiness/liveness probes and HPA. Actual cluster scaling and rollout acceptance remain to be verified.
+- **Measured Local Load:** 1,000 simulated viewers sustained for 60 minutes on an isolated local Stage B stack. See [P0 capacity experiment and limitations](./docs/experiments/014-p0-staging-capacity.md). The 10,000-viewer / 3 Mbps scenario is a capacity model, not a measured result (30 Gbps raw peak, or 1.5 Gbps origin under the assumed 95% CDN byte cache hit rate).
 
 ---
 
@@ -76,14 +78,14 @@ When a hot media item expires from Redis, hundreds of simultaneous requests can 
 
 ### 4. Stateless Multi-Replica API & NGINX L7 Failover
 - **True Statelessness:** API replicas hold zero in-memory session or user state. JWT access tokens verify statelessly across any replica; refresh tokens and revocations reside in PostgreSQL; catalog cache resides in Redis.
-- **Transparent Passive Failover:** The NGINX gateway uses `proxy_next_upstream error timeout http_502 http_503;`. If an API replica crashes mid-request, NGINX transparently reroutes the request to the surviving replica within a 2-second timeout, delivering **100% availability with 0 client-facing 5xx errors**.
+- **Passive Failover:** The NGINX gateway uses `proxy_next_upstream error timeout http_502 http_503;` to retry eligible requests on another replica. Retry behavior depends on request type and failure timing; the configuration does not establish a production availability guarantee.
 - **Connection Reuse:** HTTP/1.1 `keepalive 32` upstream connection pooling eliminates TCP three-way handshake latency between NGINX and the API cluster.
 - Detailed specification: [ADR-008](./docs/adr/008-nginx-reverse-proxy-and-stateless-failover.md) & [Deployment Architecture](./docs/architecture/deployment.md).
 
 ### 5. Cloud-Native Kubernetes Scaling & Disaster Recovery
-- **Elastic Autoscaling:** The API Deployment pairs with a Horizontal Pod Autoscaler (HPA) targeting 70% CPU, expanding dynamically from 2 to 10 pods during traffic surges.
-- **Rolling Update Guarantees:** Pods define `maxSurge: 1, maxUnavailable: 0` with HTTP `/health/live` and `/health/ready` probes. A failing pod is blocked from receiving traffic, preserving zero downtime.
-- **Disaster Recovery SLOs:** Standardizes Recovery Point Objective (RPO < 1 hour) and Recovery Time Objective (RTO < 30 minutes) backed by automated logical database snapshots, WAL archiving, and an automated verification drill (`scripts/dr-backup-restore-drill.mjs`).
+- **Autoscaling Configuration:** The HPA targets 70% CPU with a range of 2–10 API pods. The existing scaling experiment simulates that policy; real cluster evidence is still required.
+- **Rolling Update Configuration:** Pods define `maxSurge: 1, maxUnavailable: 0` with HTTP `/health/live` and `/health/ready` probes. Verify readiness isolation and rollout/rollback on the chosen cluster.
+- **Disaster Recovery Objectives:** RPO < 1 hour and RTO < 30 minutes are targets. `scripts/dr-backup-restore-drill.mjs` verifies an isolated logical database restore; backup scheduling, WAL delivery, off-site copies and representative object-store recovery need deployment verification.
 - Detailed specification: [ADR-011](./docs/adr/011-kubernetes-adoption-tradeoffs.md) & [Disaster Recovery Runbook](./docs/runbooks/disaster-recovery-and-backup.md).
 
 ---
@@ -130,6 +132,18 @@ The moderation migration preserves legacy metadata and library relations. Previo
 
 See the [moderation runbook](docs/runbooks/user-media-moderation.md) for local setup, storage permissions, and task recovery.
 
+**My uploads** also displays private approval/rejection/publication notifications and creator statistics for signed-in playback-session starts over seven and thirty UTC dates. The statistics show when collection began and flag incomplete windows; they do not measure watch time or confirmed discovery conversions. Apply migrations through `0014` before running the matching API/worker/consumer. Follow the [release cutover procedure](docs/runbooks/expansion-release.md#future-deployment-apply-migrations-before-new-binaries) to pause old consumers before projection activation.
+
+### Homepage discovery
+
+The homepage shows **Trending now** for public, playable StreamFlow media ranked by authenticated playback-session starts across today and the preceding six UTC dates. When no ranking data exists or eligible playback events remain unconsumed longer than `TRENDING_MAX_LAG_SECONDS` (default `60`), it shows **Recently published** instead. KKPhim titles are outside this ranking. Set `TRENDING_ENABLED=false` on the API to hide discovery for guests and accounts.
+
+Run database migration `0010` before starting the updated API and analytics consumer. Collection begins at migration time; old events are not backfilled. The normal Kafka, Event Relay and analytics consumer services populate the ranking. The local demo runs without that pipeline and exercises the recent-publication fallback.
+
+Rail impressions, selections and authenticated native playback confirmations are separate, idempotent counters. Administrators can read their seven-date totals at `GET /v1/admin/discovery/metrics`. See the [discovery runbook](docs/runbooks/homepage-discovery.md) for configuration, verification and rollback.
+
+Authenticated accounts can also receive **For you** recommendations from classification labels in their recent viewing history and favorites. The pilot is off by default: apply migration `0011`, then set `RECOMMENDATIONS_ENABLED=true` and `RECOMMENDATIONS_ROLLOUT_PERCENT=10` to assign a stable 10% treatment group. Other accounts use ordinary discovery; accounts without useful signals or matches also get the trending/recent fallback. Requests and conversions by cohort are available at `GET /v1/admin/discovery/recommendations/metrics`. See the [recommendation pilot runbook](docs/runbooks/homepage-recommendations.md).
+
 ### KKPhim Movies
 
 Open [Phim KKPhim](http://localhost:3001/kkphim) from the navigation or the home page to browse newly updated movies, search by title, and open movie details with server/episode selection. Posters, metadata, and playback links come from KKPhim through the StreamFlow API. The episode player uses HLS, with the provider's embedded player available as a fallback when supplied.
@@ -141,7 +155,7 @@ KKPHIM_API_BASE_URL=https://phimapi.com
 KKPHIM_TIMEOUT_MS=10000
 ```
 
-KKPhim metadata uses the existing Redis cache and singleflight behavior. Upstream failures show retryable errors. External movies have their own provider IDs and are not added to local favorites, playlists, or playback history; those features continue to apply to locally managed media.
+KKPhim metadata uses the existing Redis cache and singleflight behavior. Upstream failures show retryable errors. Authenticated accounts can save KKPhim movies from their details page and find them in **Your library**. Saved provider IDs and episode progress use a separate store from local favorites, playlists, and playback history. Apply migration `0012` with `pnpm --filter @streamflow/database db:migrate` before deploying the updated API. Native HLS playback resumes by provider episode slug across server and stream URL changes; embedded playback keeps the selected episode but does not report a position. A temporarily unavailable episode does not remove its saved movie.
 
 Run the live browser check with `STREAMFLOW_KKPHIM_LIVE=1 pnpm --filter @streamflow/web exec playwright test kkphim-live.e2e.ts`. Set `STREAMFLOW_KKPHIM_LIVE_SLUG` to a title with two servers and both HLS and embed URLs when the default title changes upstream.
 
@@ -157,7 +171,7 @@ StreamFlow separates the database from optional object storage:
 | `make up-storage` | Starts PostgreSQL + **MinIO** local S3 emulation (`127.0.0.1:9000` / Console `9001`) with automatic bucket creation |
 | `make down` | Stops all local containers |
 
-> **Note on Cloudflare R2:** In production and cloud staging, StreamFlow uses Cloudflare R2 (S3-compatible, zero egress fees). You can configure R2 credentials in `.env` without modifying any backend code.
+> **Note on Cloudflare R2:** StreamFlow supports Cloudflare R2 as an S3-compatible object-storage provider. Configure R2 credentials in `.env` without modifying backend code. The recorded acceptance work is local; it does not verify a production or cloud-staging R2 deployment.
 
 ---
 
@@ -202,6 +216,9 @@ wildcard streaming transport is omitted from Swagger.
 - **KKPhim Latest Movies:** `GET http://localhost:3000/v1/kkphim/movies?page=1`
 - **KKPhim Search:** `GET http://localhost:3000/v1/kkphim/search?q=query&page=1`
 - **KKPhim Details & Episodes:** `GET http://localhost:3000/v1/kkphim/movies/:slug`
+- **Saved KKPhim Movies:** `GET`, `PUT`, and `DELETE http://localhost:3000/v1/library/kkphim/movies[/:movieId]`
+- **Start KKPhim Episode:** `POST http://localhost:3000/v1/library/kkphim/movies/:movieId/playback`
+- **KKPhim Episode Progress:** `PUT http://localhost:3000/v1/library/kkphim/playback-sessions/:sessionId/progress`
 - **Liveness Probe:** `GET http://localhost:3000/health/live` (Process uptime, no DB dependency)
 - **Readiness Probe:** `GET http://localhost:3000/health/ready` (Verifies database pool connectivity; returns 503 if DB is down)
 - **Event Loop Experiment (Dev Only):** `GET http://localhost:3000/test/cpu-block` (Demonstrates single-threaded starvation)
@@ -294,7 +311,7 @@ node scripts/perf/run-outbox-kafka-experiment.mjs
 # Run Chaos Resiliency & Observability experiment
 node scripts/perf/run-chaos-resiliency-experiment.mjs
 
-# Run Kubernetes Autoscaling & Rolling Update experiment
+# Simulate Kubernetes Autoscaling & Rolling Update policy (no cluster)
 node scripts/perf/run-k8s-scaling-experiment.mjs
 
 # Run Capstone Capacity & Security experiment

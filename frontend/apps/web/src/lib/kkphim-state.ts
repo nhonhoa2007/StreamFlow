@@ -17,6 +17,19 @@ export function firstPlayableEpisode(servers: KkphimServer[]): KkphimSelection |
   return null;
 }
 
+export function findKkphimEpisode(
+  servers: KkphimServer[],
+  episodeKey: string,
+): KkphimSelection | null {
+  for (let serverIndex = 0; serverIndex < servers.length; serverIndex++) {
+    const episodeIndex = servers[serverIndex]?.episodes.findIndex(
+      (episode) => episode.slug === episodeKey && isPlayableEpisode(episode),
+    );
+    if (episodeIndex !== undefined && episodeIndex >= 0) return { serverIndex, episodeIndex };
+  }
+  return null;
+}
+
 export function selectKkphimServer(
   servers: KkphimServer[],
   serverIndex: number,

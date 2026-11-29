@@ -6,10 +6,17 @@ import { fetchKkphimMovie } from "../../../lib/kkphim-api";
 
 export const dynamic = "force-dynamic";
 
-export default async function KkphimDetailPage({ params }: { params: Promise<{ slug: string }> }) {
-  const { slug } = await params;
+export default async function KkphimDetailPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ slug: string }>;
+  searchParams: Promise<{ resume?: string | string[] }>;
+}) {
+  const [{ slug }, query] = await Promise.all([params, searchParams]);
+  const resumeRequested = query.resume === "1";
   const { data, error } = await fetchKkphimMovie(slug);
-  if (data) return <KkphimDetails key={data.slug} movie={data} />;
+  if (data) return <KkphimDetails key={data.slug} movie={data} resumeRequested={resumeRequested} />;
   return (
     <div className="page-content" lang="vi">
       <Link

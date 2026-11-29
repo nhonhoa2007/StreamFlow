@@ -22,12 +22,14 @@ We establish a comprehensive **Observability and Chaos Engineering Architecture*
 
 1. **Prometheus Exposition Endpoint (`GET /metrics`):**
    - The API exposes a standard Prometheus scrape endpoint collecting:
-     - **RED Metrics:** `http_requests_total` (counter) and `http_request_duration_seconds` (histogram).
-     - **USE Metrics:** `db_pool_connections_active` and `db_pool_connections_idle` (gauges).
+     - `http_requests_total` and `http_request_duration_seconds` record completed HTTP requests by method and route template.
+     - `postgres_client_sessions` reports server-wide client sessions by state. `postgres_max_connections` provides the configured server limit for `PostgresConnectionSaturation`.
+     - `media_tasks_count` and `media_tasks_oldest_age_seconds` track pending and claimed media tasks. `outbox_events_count` and `outbox_events_oldest_age_seconds` track pending and processing events.
+     - `metrics_collection_success` reports whether each database collector returned valid readings during the scrape.
 2. **Service Level Objectives (SLOs):**
    - **Availability:** 99.5% successful requests (HTTP status < 500) calculated over 30-day rolling windows.
    - **Latency:** 95% of catalog requests served in under 500ms (`p95 < 500ms`).
-   - **Error Budget:** If 5xx error rate exceeds 1% over 5 minutes, an immediate SEV-2 alert is dispatched.
+   - `HighErrorRate` fires when the rolling five-minute 5xx rate stays above 1% for two minutes.
 3. **Strict Credential & Secret Log Redaction:**
    - `@streamflow/logger` is configured with deterministic path masking (`password`, `token`, `secret`, `authorization`, `cookie`, `jwt`).
    - S3 presigned URLs are sanitized to mask `X-Amz-Signature` and credential tokens before writing to stdout.

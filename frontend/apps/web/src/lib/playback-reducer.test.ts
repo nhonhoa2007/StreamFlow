@@ -24,6 +24,17 @@ describe("playbackReducer", () => {
     expect(state.status).toBe("loading");
     expect(state.expanded).toBe(true);
   });
+  it("keeps the selected request identity through player retry and replaces it on a new play", () => {
+    const selected = playbackReducer(initialPlaybackState, {
+      type: "PLAY",
+      item: film,
+      requestId: 12,
+    });
+    expect(playbackReducer(selected, { type: "RETRY" }).requestId).toBe(12);
+    expect(playbackReducer(selected, { type: "PLAY", item: film, requestId: 13 }).requestId).toBe(
+      13,
+    );
+  });
   it("deduplicates the queue and does not enqueue the current item", () => {
     let state = playbackReducer(initialPlaybackState, { type: "PLAY", item: film });
     state = playbackReducer(state, { type: "ENQUEUE", item: audio });

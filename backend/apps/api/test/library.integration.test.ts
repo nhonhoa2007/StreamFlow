@@ -19,7 +19,10 @@ describe("Library & Favorites Integration Tests", () => {
   const jwtSecret = "super-secret-jwt-key-with-at-least-32-chars!!";
   let userToken: string;
   let userId: string;
+  let otherUserToken: string;
+  let otherUserId: string;
   let sampleMediaId: string;
+  let otherMediaId: string;
 
   beforeAll(async () => {
     testDb = await startTestDatabase();
@@ -49,6 +52,18 @@ describe("Library & Favorites Integration Tests", () => {
       ON CONFLICT DO NOTHING;
     `;
 
+    otherUserId = "44444444-4444-4444-4444-444444444444";
+    otherUserToken = jwt.sign(
+      { sub: otherUserId, email: "other_user@test.com", role: "USER" },
+      jwtSecret,
+      { expiresIn: "1h" },
+    );
+    await dbHandle.client`
+      INSERT INTO users (id, email, password_hash, role)
+      VALUES (${otherUserId}::uuid, 'other_user@test.com', 'hash', 'USER')
+      ON CONFLICT DO NOTHING;
+    `;
+
     const [media] = await dbHandle.db
       .insert(mediaTable)
       .values({
@@ -62,6 +77,20 @@ describe("Library & Favorites Integration Tests", () => {
       })
       .returning();
     sampleMediaId = media.id;
+
+    const [otherMedia] = await dbHandle.db
+      .insert(mediaTable)
+      .values({
+        type: "AUDIO",
+        title: "Other User Song",
+        slug: "other-user-song",
+        status: "READY",
+        processingStatus: "READY",
+        moderationStatus: "APPROVED",
+        publicationStatus: "PUBLISHED",
+      })
+      .returning();
+    otherMediaId = otherMedia.id;
   }, 20000);
 
   afterAll(async () => {
@@ -164,6 +193,42 @@ describe("Library & Favorites Integration Tests", () => {
         mediaId: sampleMediaId,
         positionMs: 12000,
       });
+    });
+
+    it("does not expose another user's playback history", async () => {
+      await dbHandle.client`
+        INSERT INTO playback_progress (user_id, media_id, position_ms, last_sequence, updated_at)
+        VALUES
+          (${userId}::uuid, ${sampleMediaId}::uuid, 12000, 1, now()),
+          (${otherUserId}::uuid, ${otherMediaId}::uuid, 34000, 1, now())
+        ON CONFLICT (user_id, media_id) DO UPDATE SET position_ms = EXCLUDED.position_ms, updated_at = EXCLUDED.updated_at;
+      `;
+
+      const [otherHistory, ownHistory] = await Promise.all([
+        app.inject({
+          method: "GET",
+          url: "/v1/library/history",
+          headers: { authorization: `Bearer ${otherUserToken}` },
+        }),
+        app.inject({
+          method: "GET",
+          url: "/v1/library/history",
+          headers: { authorization: `Bearer ${userToken}` },
+        }),
+      ]);
+
+      expect(otherHistory.statusCode).toBe(200);
+      expect(JSON.parse(otherHistory.body).items).toEqual([
+        expect.objectContaining({ mediaId: otherMediaId, positionMs: 34000 }),
+      ]);
+      expect(ownHistory.statusCode).toBe(200);
+      const ownItems = JSON.parse(ownHistory.body).items;
+      expect(ownItems).toEqual([
+        expect.objectContaining({ mediaId: sampleMediaId, positionMs: 12000 }),
+      ]);
+      expect(ownItems.some((item: { mediaId: string }) => item.mediaId === otherMediaId)).toBe(
+        false,
+      );
     });
   });
 

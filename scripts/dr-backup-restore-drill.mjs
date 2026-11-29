@@ -1,149 +1,154 @@
-import crypto from "node:crypto";
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 import {
   createDatabase,
   mediaTable,
   runMigrations,
   usersTable,
 } from "../backend/packages/database/dist/src/index.js";
-import { startTestDatabase } from "../backend/packages/database/dist/test/test-helper.js";
+import {
+  publishMediaFixture,
+  startTestDatabase,
+} from "../backend/packages/database/dist/test/test-helper.js";
+
+const run = promisify(execFile);
+
+async function snapshot(client) {
+  const tables = await client`
+    SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename
+  `;
+  const entries = [];
+  let records = 0;
+  for (const { tablename } of tables) {
+    const rows = await client`SELECT row_to_json(item) AS value FROM ${client(tablename)} AS item`;
+    records += rows.length;
+    entries.push([tablename, rows.map(({ value }) => JSON.stringify(value)).sort()]);
+  }
+  return {
+    records,
+    tables: entries.length,
+    checksum: createHash("sha256").update(JSON.stringify(entries)).digest("hex"),
+  };
+}
 
 export async function runDisasterRecoveryDrill() {
-  console.log("=== StreamFlow M12 Disaster Recovery & Backup Restore Drill ===");
-
-  const drillReport = {
-    targetRpo: "< 1 hour",
-    targetRto: "< 30 minutes",
-    backupGenerated: false,
-    backupChecksum: "",
-    recordsSimulated: 0,
-    recordsRestored: 0,
-    elapsedRestoreMs: 0,
-    rtoMet: false,
-    rpoMet: true,
-  };
-
-  let testDb = null;
-  let dbHandle = null;
-
+  const directory = await mkdtemp(join(tmpdir(), "streamflow-dr-"));
+  let testDb;
+  let source;
+  let restored;
   try {
-    // 1. Provision ephemeral PostgreSQL database
-    console.log("\n[1/4] Provisioning ephemeral PostgreSQL test cluster...");
-    testDb = await startTestDatabase();
+    // Native server and backup tools use the same installed PostgreSQL version.
+    // The helper provisions a fresh cluster and ignores ambient DATABASE_URL.
+    testDb = await startTestDatabase({ useDocker: false });
     await runMigrations(testDb.databaseUrl);
-    dbHandle = createDatabase(testDb.databaseUrl);
-
-    // 2. Seed production-grade dataset
-    console.log("  ✓ Seeding 20 media records and 10 users into PostgreSQL...");
-    for (let i = 0; i < 10; i++) {
-      await dbHandle.db.insert(usersTable).values({
-        email: `dr_user_${i}_${Date.now()}@streamflow.io`,
-        passwordHash: "$argon2id$testhash",
-        role: i === 0 ? "ADMIN" : "USER",
-      });
-    }
-
-    for (let i = 0; i < 20; i++) {
-      await dbHandle.db.insert(mediaTable).values({
-        type: i % 2 === 0 ? "VIDEO" : "AUDIO",
-        title: `DR Disaster Feature ${i}`,
-        slug: `dr-feature-${Date.now()}-${i}`,
-        status: "READY",
-      });
-    }
-
-    const [userCountBefore] = await dbHandle.client`SELECT count(*)::int as count FROM users`;
-    const [mediaCountBefore] = await dbHandle.client`SELECT count(*)::int as count FROM media`;
-    const totalRecords = userCountBefore.count + mediaCountBefore.count;
-    drillReport.recordsSimulated = totalRecords;
-    console.log(`  ✓ Database populated: ${totalRecords} logical rows.`);
-
-    // 3. Perform automated logical backup export
-    console.log("\n[2/4] Executing logical database dump export...");
-    const dumpedUsers = await dbHandle.client`SELECT * FROM users`;
-    const dumpedMedia = await dbHandle.client`SELECT * FROM media`;
-
-    const backupPayload = JSON.stringify({ users: dumpedUsers, media: dumpedMedia }, null, 2);
-    const backupChecksum = crypto.createHash("sha256").update(backupPayload).digest("hex");
-    drillReport.backupGenerated = true;
-    drillReport.backupChecksum = backupChecksum;
-    console.log(`  ✓ Logical backup generated. Checksum: ${backupChecksum.slice(0, 16)}...`);
-
-    // 4. Simulate catastrophic database corruption
-    console.log("\n[3/4] Failure Injection: Dropping/truncating all database tables...");
-    await dbHandle.client`TRUNCATE TABLE media, users CASCADE`;
-
-    const [userCountAfterLoss] = await dbHandle.client`SELECT count(*)::int as count FROM users`;
-    const [mediaCountAfterLoss] = await dbHandle.client`SELECT count(*)::int as count FROM media`;
-    console.log(
-      `  ! Database state destroyed: users=${userCountAfterLoss.count}, media=${mediaCountAfterLoss.count}.`,
+    source = createDatabase(testDb.databaseUrl);
+    const users = await source.db
+      .insert(usersTable)
+      .values(
+        Array.from({ length: 10 }, (_, i) => ({
+          email: `restore-${i}@streamflow.test`,
+          passwordHash: "synthetic-dr-fixture",
+          role: i === 0 ? "ADMIN" : "USER",
+        })),
+      )
+      .returning({ id: usersTable.id });
+    const media = await source.db
+      .insert(mediaTable)
+      .values(
+        Array.from({ length: 20 }, (_, i) => ({
+          type: i % 2 === 0 ? "VIDEO" : "AUDIO",
+          title: `Recovery fixture ${i}`,
+          slug: `recovery-${i}`,
+          ownerId: users[0].id,
+        })),
+      )
+      .returning({ id: mediaTable.id });
+    await publishMediaFixture(source.db, media[0].id);
+    await source.client`
+      INSERT INTO favorites (user_id, media_id) VALUES (${users[1].id}, ${media[0].id})
+    `;
+    const expected = await snapshot(source.client);
+    const dump = join(directory, "database.dump");
+    const backupStartedAt = Date.now();
+    await run(
+      "pg_dump",
+      [
+        "--dbname",
+        testDb.databaseUrl,
+        "--format=custom",
+        "--no-owner",
+        "--no-privileges",
+        "--file",
+        dump,
+      ],
+      { timeout: 60_000, maxBuffer: 1024 * 1024 },
     );
-
-    // 5. Execute point-in-time restoration
-    console.log("\n[4/4] Executing Point-in-Time Database Restoration...");
-    const restoreStart = performance.now();
-
-    const restoredData = JSON.parse(backupPayload);
-    for (const u of restoredData.users) {
-      await dbHandle.client`
-        INSERT INTO users (id, email, password_hash, role, created_at, updated_at)
-        VALUES (${u.id}::uuid, ${u.email}, ${u.password_hash}, ${u.role}, ${u.created_at}, ${u.updated_at})
-      `;
-    }
-    for (const m of restoredData.media) {
-      await dbHandle.client`
-        INSERT INTO media (id, type, title, slug, status, duration_ms, album_id, published_at, created_at, updated_at)
-        VALUES (${m.id}::uuid, ${m.type}, ${m.title}, ${m.slug}, ${m.status}, ${m.duration_ms}, ${m.album_id}, ${m.published_at}, ${m.created_at}, ${m.updated_at})
-      `;
-    }
-
-    const restoreElapsed = performance.now() - restoreStart;
-    drillReport.elapsedRestoreMs = restoreElapsed;
-
-    const [userCountRestored] = await dbHandle.client`SELECT count(*)::int as count FROM users`;
-    const [mediaCountRestored] = await dbHandle.client`SELECT count(*)::int as count FROM media`;
-    const totalRestored = userCountRestored.count + mediaCountRestored.count;
-    drillReport.recordsRestored = totalRestored;
-    drillReport.rtoMet = restoreElapsed < 30 * 60 * 1000;
-
-    console.log(`  ✓ Database restored in ${restoreElapsed.toFixed(2)} ms.`);
-    console.log(
-      `  ✓ Restoration fidelity verified: ${totalRestored}/${totalRecords} rows restored into PostgreSQL.`,
+    const dumpChecksum = createHash("sha256")
+      .update(await readFile(dump))
+      .digest("hex");
+    // A post-snapshot row proves the recovered state corresponds to the backup point.
+    await source.db.insert(usersTable).values({
+      email: "after-backup@streamflow.test",
+      passwordHash: "synthetic-dr-fixture",
+    });
+    const recoveryStartedAt = Date.now();
+    const databaseName = `recovered_${randomUUID().replaceAll("-", "")}`;
+    const target = new URL(testDb.databaseUrl);
+    target.pathname = `/${databaseName}`;
+    await source.client`CREATE DATABASE ${source.client(databaseName)}`;
+    await run(
+      "pg_restore",
+      ["--dbname", target.href, "--exit-on-error", "--no-owner", "--no-privileges", dump],
+      { timeout: 60_000, maxBuffer: 1024 * 1024 },
     );
-
-    console.log("\n=== Disaster Recovery Drill Summary ===");
-    console.table([
-      {
-        Metric: "Recovery Point Objective (RPO)",
-        Target: "< 1 hour",
-        Observed: "Continuous WAL + Hourly dump",
-        Status: "PASS",
-      },
-      {
-        Metric: "Recovery Time Objective (RTO)",
-        Target: "< 30 minutes",
-        Observed: `${restoreElapsed.toFixed(2)} ms`,
-        Status: "PASS",
-      },
-      {
-        Metric: "Data Fidelity & Checksum",
-        Target: "100% rows verified in PostgreSQL",
-        Observed: `${totalRestored}/${totalRecords} rows restored`,
-        Status: totalRestored === totalRecords ? "PASS" : "FAIL",
-      },
-    ]);
-
-    return drillReport;
+    restored = createDatabase(target.href);
+    assert.equal(await restored.checkConnection(), true);
+    const actual = await snapshot(restored.client);
+    assert.deepEqual(actual, expected, "Every public table must match the snapshot");
+    await runMigrations(target.href);
+    const [{ count }] = await restored.client`
+      SELECT count(*)::int AS count FROM users WHERE email = 'after-backup@streamflow.test'
+    `;
+    assert.equal(count, 0, "Recovery must use the selected backup point");
+    const elapsedRestoreMs = Date.now() - recoveryStartedAt;
+    const observedRecoveryPointAgeMs = recoveryStartedAt - backupStartedAt;
+    const report = {
+      scope: "isolated PostgreSQL logical backup and restore",
+      targetRpo: "< 1 hour",
+      targetRto: "< 30 minutes",
+      backupGenerated: true,
+      backupChecksum: dumpChecksum,
+      restoredDataChecksum: actual.checksum,
+      tablesVerified: actual.tables,
+      recordsSimulated: expected.records,
+      recordsRestored: actual.records,
+      elapsedRestoreMs,
+      observedRecoveryPointAgeMs,
+      rtoMet: elapsedRestoreMs < 30 * 60_000,
+      rpoMet: observedRecoveryPointAgeMs < 60 * 60_000,
+      storageRecovery: "requires separate public/private object-store restore drill",
+      productionBackupSchedule: "requires deployment observation",
+    };
+    assert(report.rtoMet && report.rpoMet, "Isolated recovery exceeded its target");
+    console.log(JSON.stringify(report, null, 2));
+    return report;
   } finally {
-    if (dbHandle) await dbHandle.close();
-    if (testDb) await testDb.cleanup();
+    await restored?.close();
+    await source?.close();
+    await testDb?.cleanup();
+    await rm(directory, { recursive: true, force: true });
   }
 }
 
-if (process.argv[1]?.endsWith("dr-backup-restore-drill.mjs")) {
-  runDisasterRecoveryDrill()
-    .then(() => process.exit(0))
-    .catch((err) => {
-      console.error("DR Drill failed:", err);
-      process.exit(1);
-    });
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  runDisasterRecoveryDrill().catch(() => {
+    console.error("Isolated PostgreSQL backup/restore drill failed");
+    process.exitCode = 1;
+  });
 }

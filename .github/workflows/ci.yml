@@ -32,7 +32,7 @@ jobs:
       - name: Install media and Redis test tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg redis-server
+          sudo apt-get install -y ffmpeg redis-server default-jre-headless postgresql-client
           docker pull postgres:16-alpine
 
       - name: Biome check (Linter, Formatter, Imports)
@@ -44,14 +44,47 @@ jobs:
       - name: Run Unit and Integration Tests
         run: pnpm test --concurrency=1 -- --maxWorkers=3
 
+      - name: Validate staging load tooling
+        env:
+          POSTGRES_PASSWORD: streamflow-stage-db
+          JWT_SECRET: streamflow-local-stage-playback-benchmark
+          MINIO_ROOT_USER: streamflow-stage
+          MINIO_ROOT_PASSWORD: streamflow-stage-storage
+          STORAGE_ACCESS_KEY_ID: streamflow-stage
+          STORAGE_SECRET_ACCESS_KEY: streamflow-stage-storage
+        run: |
+          docker compose --env-file /dev/null -f infra/compose/compose.stage-b.yaml -f infra/compose/compose.stage-b.load.yaml config --quiet
+          node --test scripts/perf/run-staging-load.test.mjs infra/monitoring/monitoring.test.mjs
+
+      - name: Verify real gateway client admission
+        env:
+          RUN_NGINX_RATE_LIMIT_TESTS: "1"
+        run: node --test infra/nginx/nginx.test.mjs infra/nginx/rate-limit.integration.test.mjs
+
       - name: Build applications and packages
         run: pnpm build
+
+      - name: Verify Kafka interruption and relay recovery
+        env:
+          DOCKER_HOST: unix:///var/run/docker.sock
+        run: |
+          docker pull apache/kafka:3.7.0
+          kafka_container=$(docker create apache/kafka:3.7.0)
+          docker cp "$kafka_container:/opt/kafka" "$RUNNER_TEMP/streamflow-kafka"
+          docker rm "$kafka_container"
+          node scripts/perf/run-relay-recovery.mjs --postgres-mode docker --kafka-home "$RUNNER_TEMP/streamflow-kafka" --output "$RUNNER_TEMP/streamflow-relay-recovery.json"
 
       - name: Install Chromium
         run: pnpm --filter @streamflow/web exec playwright install --with-deps chromium
 
       - name: Run browser acceptance tests
         run: pnpm --filter @streamflow/web test:e2e
+
+      - name: Verify recommendation pilot telemetry
+        env:
+          RECOMMENDATIONS_ENABLED: "true"
+          RECOMMENDATIONS_ROLLOUT_PERCENT: "100"
+        run: pnpm --filter @streamflow/web exec playwright test trending.e2e.ts --grep real-stack --workers=1
 
       - name: Verify isolated MinIO storage and media task recovery
         env:

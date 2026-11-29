@@ -1,0 +1,112 @@
+$ pnpm check
+
+> streamflow@0.1.0 check /home/nhonhoa/StreamFlow
+> biome check .
+
+Checked 441 files in 220ms. No fixes applied.
+
+Exit code: 0
+
+$ pnpm typecheck --force
+
+> streamflow@0.1.0 typecheck /home/nhonhoa/StreamFlow
+> turbo typecheck --force
+
+
+   • turbo 2.11.10
+   • Packages in scope: @streamflow/analytics-consumer, @streamflow/api, @streamflow/cache, @streamflow/config, @streamflow/contracts, @streamflow/database, @streamflow/event-relay, @streamflow/logger, @streamflow/media-worker, @streamflow/storage, @streamflow/web
+   • Running typecheck in 11 packages
+   • Remote caching disabled
+
+@streamflow/logger:build: cache bypass, force executing 4b260729e64f7ca6
+@streamflow/config:build: cache bypass, force executing 67bcdd847d4416d3
+@streamflow/config:typecheck: cache bypass, force executing 65da3190ec6d2205
+@streamflow/contracts:build: cache bypass, force executing 7f83f3f2aab60f34
+@streamflow/logger:typecheck: cache bypass, force executing a963708f73c49525
+@streamflow/storage:typecheck: cache bypass, force executing 664d306cd3065cf8
+@streamflow/contracts:typecheck: cache bypass, force executing abcc02be24c1ffae
+@streamflow/storage:build: cache bypass, force executing aa401673cee68c0c
+@streamflow/storage:typecheck:
+@streamflow/storage:typecheck: > @streamflow/storage@0.1.0 typecheck /home/nhonhoa/StreamFlow/backend/packages/storage
+@streamflow/storage:typecheck: > tsc --noEmit
+@streamflow/storage:typecheck:
+@streamflow/config:typecheck:
+@streamflow/config:typecheck: > @streamflow/config@0.1.0 typecheck /home/nhonhoa/StreamFlow/backend/packages/config
+@streamflow/config:typecheck: > tsc --noEmit
+@streamflow/config:typecheck:
+@streamflow/contracts:build:
+@streamflow/contracts:build: > @streamflow/contracts@0.1.0 build /home/nhonhoa/StreamFlow/shared/contracts
+@streamflow/contracts:build: > tsc
+@streamflow/contracts:build:
+@streamflow/contracts:typecheck:
+@streamflow/contracts:typecheck: > @streamflow/contracts@0.1.0 typecheck /home/nhonhoa/StreamFlow/shared/contracts
+@streamflow/contracts:typecheck: > tsc --noEmit
+@streamflow/contracts:typecheck:
+@streamflow/logger:typecheck:
+@streamflow/logger:typecheck: > @streamflow/logger@0.1.0 typecheck /home/nhonhoa/StreamFlow/backend/packages/logger
+@streamflow/logger:typecheck: > tsc --noEmit
+@streamflow/logger:typecheck:
+@streamflow/logger:build:
+@streamflow/logger:build: > @streamflow/logger@0.1.0 build /home/nhonhoa/StreamFlow/backend/packages/logger
+@streamflow/logger:build: > tsc -b
+@streamflow/logger:build:
+@streamflow/storage:build:
+@streamflow/storage:build: > @streamflow/storage@0.1.0 build /home/nhonhoa/StreamFlow/backend/packages/storage
+@streamflow/storage:build: > tsc -b
+@streamflow/storage:build:
+@streamflow/config:build:
+@streamflow/config:build: > @streamflow/config@0.1.0 build /home/nhonhoa/StreamFlow/backend/packages/config
+@streamflow/config:build: > tsc -b
+@streamflow/config:build:
+@streamflow/cache:typecheck: cache bypass, force executing 84b347dd21c075c9
+@streamflow/cache:build: cache bypass, force executing fe8851bbc21343e1
+@streamflow/cache:typecheck:
+@streamflow/cache:typecheck: > @streamflow/cache@0.1.0 typecheck /home/nhonhoa/StreamFlow/backend/packages/cache
+@streamflow/cache:typecheck: > tsc --noEmit
+@streamflow/cache:typecheck:
+@streamflow/cache:build:
+@streamflow/cache:build: > @streamflow/cache@0.1.0 build /home/nhonhoa/StreamFlow/backend/packages/cache
+@streamflow/cache:build: > tsc -b
+@streamflow/cache:build:
+@streamflow/database:typecheck: cache bypass, force executing 07104d2c941eb934
+@streamflow/database:build: cache bypass, force executing 65ca3aab1105299c
+@streamflow/web:typecheck: cache bypass, force executing 00a1032d6609489e
+@streamflow/web:typecheck:
+@streamflow/web:typecheck: > @streamflow/web@0.1.0 typecheck /home/nhonhoa/StreamFlow/frontend/apps/web
+@streamflow/web:typecheck: > tsc --noEmit
+@streamflow/web:typecheck:
+@streamflow/database:typecheck:
+@streamflow/database:typecheck: > @streamflow/database@0.1.0 typecheck /home/nhonhoa/StreamFlow/backend/packages/database
+@streamflow/database:typecheck: > tsc --noEmit
+@streamflow/database:typecheck:
+@streamflow/database:build:
+@streamflow/database:build: > @streamflow/database@0.1.0 build /home/nhonhoa/StreamFlow/backend/packages/database
+@streamflow/database:build: > tsc -b
+@streamflow/database:build:
+@streamflow/analytics-consumer:typecheck: cache bypass, force executing a601dcfbfa809bba
+@streamflow/api:typecheck: cache bypass, force executing f86589bf6064259c
+@streamflow/event-relay:typecheck: cache bypass, force executing 388c232ff56dbab1
+@streamflow/media-worker:typecheck: cache bypass, force executing 94bd33f884342ceb
+@streamflow/event-relay:typecheck:
+@streamflow/event-relay:typecheck: > @streamflow/event-relay@0.1.0 typecheck /home/nhonhoa/StreamFlow/backend/apps/event-relay
+@streamflow/event-relay:typecheck: > tsc --noEmit
+@streamflow/event-relay:typecheck:
+@streamflow/media-worker:typecheck:
+@streamflow/media-worker:typecheck: > @streamflow/media-worker@0.1.0 typecheck /home/nhonhoa/StreamFlow/backend/apps/media-worker
+@streamflow/media-worker:typecheck: > tsc --noEmit
+@streamflow/media-worker:typecheck:
+@streamflow/api:typecheck:
+@streamflow/api:typecheck: > @streamflow/api@0.1.0 typecheck /home/nhonhoa/StreamFlow/backend/apps/api
+@streamflow/api:typecheck: > tsc --noEmit
+@streamflow/api:typecheck:
+@streamflow/analytics-consumer:typecheck:
+@streamflow/analytics-consumer:typecheck: > @streamflow/analytics-consumer@0.1.0 typecheck /home/nhonhoa/StreamFlow/backend/apps/analytics-consumer
+@streamflow/analytics-consumer:typecheck: > tsc --noEmit
+@streamflow/analytics-consumer:typecheck:
+
+ Tasks:    17 successful, 17 total
+Cached:    0 cached, 17 total
+  Time:    9.416s
+
+
+Exit code: 0

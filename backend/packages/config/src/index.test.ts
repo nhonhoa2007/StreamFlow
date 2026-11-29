@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseApiEnv, parseServiceEnv } from "./index.js";
+import { parseApiEnv, parseEventRelayEnv, parseServiceEnv } from "./index.js";
 
 describe("parseApiEnv", () => {
   const validDbUrl = "postgres://postgres:postgres@localhost:5432/streamflow";
@@ -41,6 +41,11 @@ describe("parseApiEnv", () => {
       PORT: 3000,
       DATABASE_URL: validDbUrl,
       JWT_SECRET: validJwtSecret,
+      API_RATE_LIMIT_MAX: 300,
+      TRENDING_ENABLED: "true",
+      TRENDING_MAX_LAG_SECONDS: 60,
+      RECOMMENDATIONS_ENABLED: "false",
+      RECOMMENDATIONS_ROLLOUT_PERCENT: 10,
       REDIS_URL: "redis://127.0.0.1:6379",
       CACHE_TTL_SECONDS: 60,
       KKPHIM_API_BASE_URL: "https://phimapi.com",
@@ -69,6 +74,7 @@ describe("parseApiEnv", () => {
       PORT: "8080",
       DATABASE_URL: validDbUrl,
       JWT_SECRET: validJwtSecret,
+      API_RATE_LIMIT_MAX: "200000",
       REDIS_URL: "redis://cache.internal:6380",
       CACHE_TTL_SECONDS: "120",
       TRANSCODE_QUEUE_NAME: "custom-queue",
@@ -90,6 +96,11 @@ describe("parseApiEnv", () => {
       PORT: 8080,
       DATABASE_URL: validDbUrl,
       JWT_SECRET: validJwtSecret,
+      API_RATE_LIMIT_MAX: 200000,
+      TRENDING_ENABLED: "true",
+      TRENDING_MAX_LAG_SECONDS: 60,
+      RECOMMENDATIONS_ENABLED: "false",
+      RECOMMENDATIONS_ROLLOUT_PERCENT: 10,
       REDIS_URL: "redis://cache.internal:6380",
       CACHE_TTL_SECONDS: 120,
       KKPHIM_API_BASE_URL: "https://phimapi.com",
@@ -116,6 +127,90 @@ describe("parseApiEnv", () => {
       PRIVATE_PREVIEW_TTL_SECONDS: 900,
     });
   });
+
+  it.each(["0", "-1", "1.5", "1000001", "unlimited"])(
+    "rejects an invalid API_RATE_LIMIT_MAX of %s",
+    (value) => {
+      expect(() =>
+        parseValidEnv({
+          DATABASE_URL: validDbUrl,
+          JWT_SECRET: validJwtSecret,
+          API_RATE_LIMIT_MAX: value,
+        }),
+      ).toThrow(/API_RATE_LIMIT_MAX/);
+    },
+  );
+
+  it("uses the same explicit discovery flag and lag budget for public and authenticated clients", () => {
+    expect(
+      parseValidEnv({
+        DATABASE_URL: validDbUrl,
+        JWT_SECRET: validJwtSecret,
+        TRENDING_ENABLED: "false",
+        TRENDING_MAX_LAG_SECONDS: "120",
+      }),
+    ).toMatchObject({ TRENDING_ENABLED: "false", TRENDING_MAX_LAG_SECONDS: 120 });
+  });
+
+  it.each(["0", "10", "100"])("accepts a bounded recommendation treatment share of %s", (value) => {
+    expect(
+      parseValidEnv({
+        DATABASE_URL: validDbUrl,
+        JWT_SECRET: validJwtSecret,
+        RECOMMENDATIONS_ENABLED: "true",
+        RECOMMENDATIONS_ROLLOUT_PERCENT: value,
+      }),
+    ).toMatchObject({
+      RECOMMENDATIONS_ENABLED: "true",
+      RECOMMENDATIONS_ROLLOUT_PERCENT: Number(value),
+    });
+  });
+
+  it.each(["-1", "101", "1.5", "unlimited"])(
+    "rejects an invalid recommendation share of %s",
+    (value) => {
+      expect(() =>
+        parseValidEnv({
+          DATABASE_URL: validDbUrl,
+          JWT_SECRET: validJwtSecret,
+          RECOMMENDATIONS_ROLLOUT_PERCENT: value,
+        }),
+      ).toThrow(/RECOMMENDATIONS_ROLLOUT_PERCENT/);
+    },
+  );
+
+  it.each(["yes", "1", "TRUE"])("rejects ambiguous recommendation flags (%s)", (value) => {
+    expect(() =>
+      parseValidEnv({
+        DATABASE_URL: validDbUrl,
+        JWT_SECRET: validJwtSecret,
+        RECOMMENDATIONS_ENABLED: value,
+      }),
+    ).toThrow(/RECOMMENDATIONS_ENABLED/);
+  });
+
+  it.each(["yes", "1", "TRUE"])("rejects ambiguous discovery flags (%s)", (value) => {
+    expect(() =>
+      parseValidEnv({
+        DATABASE_URL: validDbUrl,
+        JWT_SECRET: validJwtSecret,
+        TRENDING_ENABLED: value,
+      }),
+    ).toThrow(/TRENDING_ENABLED/);
+  });
+
+  it.each(["0", "-1", "1.5", "3601", "unlimited"])(
+    "rejects invalid discovery freshness budgets (%s)",
+    (value) => {
+      expect(() =>
+        parseValidEnv({
+          DATABASE_URL: validDbUrl,
+          JWT_SECRET: validJwtSecret,
+          TRENDING_MAX_LAG_SECONDS: value,
+        }),
+      ).toThrow(/TRENDING_MAX_LAG_SECONDS/);
+    },
+  );
 
   it("rejects production configuration without explicit storage credentials", () => {
     expect(() =>
@@ -254,6 +349,30 @@ describe("parseApiEnv", () => {
 
     expect(config.JWT_SECRET).toBeUndefined();
     expect(config.DATABASE_URL).toBe(validDbUrl);
+  });
+
+  it("parses relay timing overrides and limits the batch and backoff settings", () => {
+    expect(
+      parseEventRelayEnv({
+        DATABASE_URL: validDbUrl,
+        EVENT_RELAY_BATCH_SIZE: "100",
+        EVENT_RELAY_POLL_INTERVAL_MS: "250",
+        EVENT_RELAY_MAX_BATCHES_PER_POLL: "5",
+        EVENT_RELAY_LEASE_MS: "10000",
+      }),
+    ).toMatchObject({
+      EVENT_RELAY_BATCH_SIZE: 100,
+      EVENT_RELAY_POLL_INTERVAL_MS: 250,
+      EVENT_RELAY_MAX_BATCHES_PER_POLL: 5,
+      EVENT_RELAY_MAX_BACKOFF_MS: 30_000,
+      EVENT_RELAY_LEASE_MS: 10_000,
+    });
+    expect(() =>
+      parseEventRelayEnv({ DATABASE_URL: validDbUrl, EVENT_RELAY_BATCH_SIZE: "1001" }),
+    ).toThrow(/EVENT_RELAY_BATCH_SIZE/);
+    expect(() =>
+      parseEventRelayEnv({ DATABASE_URL: validDbUrl, EVENT_RELAY_MAX_BACKOFF_MS: "500" }),
+    ).toThrow(/EVENT_RELAY_MAX_BACKOFF_MS/);
   });
 
   it("requires storage credentials for a production media worker", () => {

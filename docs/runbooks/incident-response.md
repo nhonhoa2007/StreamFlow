@@ -27,8 +27,10 @@ Upon receiving an alert:
 2. **Inspect Golden Signals on Grafana (`streamflow-overview`):**
    - **Rate:** Has traffic spiked abnormally (possible DDoS or thundering herd)?
    - **Errors:** Are 5xx error percentages exceeding 1%?
-   - **Duration:** Is p95 latency > 500ms?
-   - **Saturation:** Are database active connections > 85% or CPU > 80%?
+   - Check whether catalog p95 exceeds 500 ms.
+   - Check whether PostgreSQL client sessions exceed 85% of `max_connections` or CPU exceeds 80%.
+   - Inspect the count and oldest age of pending and claimed media tasks and pending and processing outbox events.
+   - If `metrics_collection_success` is `0`, check the API connection to PostgreSQL and that migrations have been applied.
 
 ---
 
@@ -48,12 +50,13 @@ Upon receiving an alert:
    docker compose -f infra/compose/compose.stage-b.yaml restart api-1
    ```
 
-### 3.2 Playbook B: Database Pool Saturation (`DatabasePoolSaturation`)
-1. Connect to PostgreSQL and query active connections:
+### 3.2 Playbook B — PostgreSQL connection saturation (`PostgresConnectionSaturation`)
+
+1. Connect to PostgreSQL and inspect non-idle client sessions.
    ```sql
    SELECT pid, now() - pg_stat_activity.query_start AS duration, query, state
    FROM pg_stat_activity
-   WHERE state != 'idle'
+   WHERE backend_type = 'client backend' AND state != 'idle' AND pid <> pg_backend_pid()
    ORDER BY duration DESC;
    ```
 2. Cancel or terminate long-running queries (>10s):
@@ -71,8 +74,9 @@ Upon receiving an alert:
    docker compose -f infra/compose/compose.stage-b.yaml restart redis
    ```
 
-### 3.4 Playbook D: Transcode Queue Backlog (`QueueLagHigh`)
-1. Check worker logs for unhandled errors or stuck jobs:
+### 3.4 Playbook D — Media task backlog (`QueueLagHigh`)
+
+1. Check `media_tasks_count` and `media_tasks_oldest_age_seconds` by status, then check worker logs for unhandled errors or stuck tasks.
    ```bash
    docker compose -f infra/compose/compose.stage-b.yaml logs --tail=100 media-worker
    ```

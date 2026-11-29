@@ -1,5 +1,7 @@
 import {
   AdminMediaRecordSchema,
+  CreatorAnalyticsResponseSchema,
+  CreatorNotificationListSchema,
   MediaTypeSchema,
   PlaylistItemDetailSchema,
   VersionedMediaInputSchema,
@@ -15,6 +17,8 @@ export const AdminMediaResponse = AdminMediaRecordSchema.extend({
   updatedAt: z.string(),
   publishedAt: z.string().nullable().optional(),
 });
+export { CreatorNotificationListSchema };
+export { CreatorAnalyticsResponseSchema };
 export const AdminMediaListResponse = AdminMediaResponse.array();
 
 // Wire shapes for endpoints that do not have a shared response/query contract.

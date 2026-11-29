@@ -1,0 +1,102 @@
+{
+  "image": "streamflow-p0-verify-api:final-20261125t131246z",
+  "containers": {
+    "net": "streamflow-p0-verify-build-20261125t131246z-net",
+    "postgres": "streamflow-p0-verify-build-20261125t131246z-postgres",
+    "redis": "streamflow-p0-verify-build-20261125t131246z-redis",
+    "api": "streamflow-p0-verify-build-20261125t131246z-api",
+    "worker": "streamflow-p0-verify-build-20261125t131246z-worker"
+  },
+  "checks": {
+    "image_metadata": {
+      "id": "sha256:09846fe4e30de15f52baf37e0384c2237152bf17a0dc9b3ecbf7a7190b5aa39b",
+      "user": "nestjs",
+      "cmd": ["node", "backend/apps/api/dist/main.js"],
+      "size": 1445596155
+    },
+    "non_root_entrypoints_ffmpeg": {
+      "pass": true,
+      "output": "uid=1001(nestjs) gid=65533(nogroup) groups=65533(nogroup),65533(nogroup)\nffmpeg version 8.1.3 Copyright (c) 2000-2026 the FFmpeg developers\nffprobe version 8.1.3 Copyright (c) 2007-2026 the FFmpeg developers\n{\n    \"programs\": [\n\n    ],\n    \"stream_groups\": [\n\n    ],\n    \"streams\": [\n        {\n            \"codec_name\": \"h264\",\n            \"width\": 160,\n            \"height\": 90\n        }\n    ],\n    \"format\": {\n        \"duration\": \"1.000000\"\n    }\n}\n"
+    },
+    "isolated_dependencies": {
+      "postgres": "ready",
+      "redis": "PONG",
+      "published_dependency_ports": false,
+      "shared_volumes": false
+    },
+    "production_image_migrations": {
+      "pass": true,
+      "output": "Migrations applied successfully."
+    },
+    "default_api_cmd_http": {
+      "pass": true,
+      "base_url": "http://127.0.0.1:32768",
+      "readiness": {
+        "status": 200,
+        "body": {
+          "status": "ready",
+          "db": "connected"
+        }
+      },
+      "liveness": {
+        "status": 200,
+        "body": {
+          "status": "ok",
+          "uptime": 1.566378358
+        }
+      }
+    },
+    "media_worker_entrypoint": {
+      "pass": true,
+      "running": true,
+      "oom_killed": false,
+      "startup_log": "StreamFlow Media Worker started."
+    },
+    "scope": {
+      "storage_data_path_tested": false,
+      "kafka_tested": false,
+      "note": "Readiness endpoint checks PostgreSQL. Storage and Kafka are separate gates; this smoke executes the standard API CMD and media-worker runtime on isolated PostgreSQL/Redis."
+    },
+    "overall": {
+      "pass": true
+    }
+  },
+  "source": {
+    "created_utc": "20261125T131246Z",
+    "file_count": 373,
+    "bytes": 1835551,
+    "manifest_sha256": "a09775f6d31bf44045fbc9ae0da34be6796658b6ad34d1118259830fb811da56",
+    "git_head": "884e84712700c504f4d255c31898d60a41ccb032",
+    "git_branch": "main",
+    "git_diff_sha256": "8240a6b62b20a5b53bd589c3fd70688d744dd09cf5d1d29868c426686f12b8bc",
+    "dockerfile_sha256": "d2ba5663cfd03313c483b77632f0adae63c3c60a413ca1be1a936218f8a5905e",
+    "lockfile_sha256": "9126dffc7bc510c3dc468e61385645ce6372965dbc494a0dd39a47dfdefaffd6"
+  },
+  "build": {
+    "standardDockerfile": "infra/docker/api.Dockerfile",
+    "initialNoCacheBuildPassed": true,
+    "finalCleanContextBuildPassed": true,
+    "finalBuildUsedBaseCache": true,
+    "finalDependencyInstallDownloaded": 451,
+    "finalDependencyInstallReused": 0,
+    "backendAndSharedPackagesCompiled": 10,
+    "noSourceChangesRequired": true,
+    "applicationSourceMatchesImage": true,
+    "newTestOnlyFileAfterSnapshot": "backend/apps/api/test/rate-limit.integration.test.ts"
+  },
+  "cleanup": {
+    "containers_and_network_removed": {
+      "streamflow-p0-verify-build-20261125t131246z-api": true,
+      "streamflow-p0-verify-build-20261125t131246z-worker": true,
+      "streamflow-p0-verify-build-20261125t131246z-postgres": true,
+      "streamflow-p0-verify-build-20261125t131246z-redis": true,
+      "streamflow-p0-verify-build-20261125t131246z-net": true
+    },
+    "images_retained": {
+      "streamflow-p0-verify-api:initial-20261125t130727z": "sha256:135ddd5fa8bc9e570455d1a2b0bd6da8cf2bf1ac7d4bb7e7db56f8d604f7120e",
+      "streamflow-p0-verify-api:final-20261125t131246z": "sha256:09846fe4e30de15f52baf37e0384c2237152bf17a0dc9b3ecbf7a7190b5aa39b"
+    },
+    "prune_performed": false,
+    "repository_files_changed": false
+  }
+}

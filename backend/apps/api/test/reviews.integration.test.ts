@@ -1,7 +1,13 @@
 import "reflect-metadata";
 import { randomUUID } from "node:crypto";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
-import { type DatabaseHandle, createDatabase, runMigrations } from "@streamflow/database";
+import {
+  type DatabaseHandle,
+  createDatabase,
+  finalizePublication,
+  insertCreatorNotification,
+  runMigrations,
+} from "@streamflow/database";
 import { mediaTable, usersTable } from "@streamflow/database";
 import { type TestDatabaseInstance, startTestDatabase } from "@streamflow/database/test-helper";
 import { eq } from "drizzle-orm";
@@ -63,6 +69,24 @@ describe("administrator review decisions", () => {
       })
       .returning();
     return media;
+  }
+
+  async function createOwner() {
+    const id = randomUUID();
+    await db.db.insert(usersTable).values({
+      id,
+      email: `${id}@review.test`,
+      passwordHash: "unused",
+    });
+    return id;
+  }
+
+  async function listNotifications(id: string) {
+    return app.inject({
+      method: "GET",
+      url: "/v1/me/notifications",
+      headers: auth(id, "USER"),
+    });
   }
 
   it("requires ADMIN, requires rejection reason, and queues publication after approval", async () => {
@@ -192,5 +216,132 @@ describe("administrator review decisions", () => {
     const items = JSON.parse(response.body).items as { id: string }[];
     expect(items.map((item) => item.id)).toContain(failed.id);
     expect(items.map((item) => item.id)).not.toContain(pending.id);
+  });
+
+  it("records private rejection notices and lets only the owner mark them read", async () => {
+    const ownerId = await createOwner();
+    const outsiderId = await createOwner();
+    const item = await createMedia(ownerId);
+    const rejected = await app.inject({
+      method: "POST",
+      url: `/v1/admin/reviews/${item.id}/reject`,
+      headers: auth(adminId, "ADMIN"),
+      payload: { expectedVersion: 1, reason: "Please replace the cover art." },
+    });
+    expect(rejected.statusCode).toBe(201);
+
+    const ownerResponse = await listNotifications(ownerId);
+    expect(ownerResponse.statusCode).toBe(200);
+    const ownerItems = JSON.parse(ownerResponse.body).items as {
+      id: string;
+      kind: string;
+      mediaTitle: string;
+      message: string;
+      readAt: string | null;
+    }[];
+    expect(ownerItems).toHaveLength(1);
+    expect(ownerItems[0]).toMatchObject({
+      kind: "REVIEW_REJECTED",
+      mediaTitle: "For review",
+      message: "Please replace the cover art.",
+      readAt: null,
+    });
+    expect((await listNotifications(outsiderId)).json().items).toEqual([]);
+
+    const marked = await app.inject({
+      method: "PATCH",
+      url: `/v1/me/notifications/${ownerItems[0].id}/read`,
+      headers: auth(ownerId, "USER"),
+    });
+    expect(marked.statusCode).toBe(200);
+    expect(JSON.parse(marked.body).readAt).toEqual(expect.any(String));
+    const denied = await app.inject({
+      method: "PATCH",
+      url: `/v1/me/notifications/${ownerItems[0].id}/read`,
+      headers: auth(userId, "USER"),
+    });
+    expect(denied.statusCode).toBe(404);
+  });
+
+  it("notifies approval immediately but publication only after successful finalization", async () => {
+    const ownerId = await createOwner();
+    const item = await createMedia(ownerId);
+    const approved = await app.inject({
+      method: "POST",
+      url: `/v1/admin/reviews/${item.id}/approve`,
+      headers: auth(adminId, "ADMIN"),
+      payload: { expectedVersion: 1 },
+    });
+    expect(approved.statusCode).toBe(201);
+
+    const approvalNotices = JSON.parse((await listNotifications(ownerId)).body).items as {
+      id: string;
+      kind: string;
+    }[];
+    expect(approvalNotices).toHaveLength(1);
+    expect(approvalNotices[0].kind).toBe("REVIEW_APPROVED");
+
+    await db.db
+      .update(mediaTable)
+      .set({ publicationStatus: "FAILED" })
+      .where(eq(mediaTable.id, item.id));
+    const retried = await app.inject({
+      method: "POST",
+      url: `/v1/admin/reviews/${item.id}/retry-publication`,
+      headers: auth(adminId, "ADMIN"),
+      payload: { expectedVersion: 1 },
+    });
+    expect(retried.statusCode).toBe(201);
+    expect(JSON.parse((await listNotifications(ownerId)).body).items).toHaveLength(1);
+
+    const [task] = await db.client<{ id: string }[]>`
+      SELECT id FROM media_tasks WHERE media_id = ${item.id}::uuid AND kind = 'PUBLISH'
+      ORDER BY created_at DESC LIMIT 1
+    `;
+    const [review] = await db.client<{ id: string }[]>`
+      SELECT id FROM media_reviews WHERE media_id = ${item.id}::uuid AND decision = 'APPROVED'
+      ORDER BY created_at DESC LIMIT 1
+    `;
+    const leaseToken = randomUUID();
+    await db.client`
+      UPDATE media_tasks SET status = 'CLAIMED', lease_token = ${leaseToken}::uuid,
+        lease_expires_at = now() + interval '5 minutes'
+      WHERE id = ${task.id}::uuid
+    `;
+    await finalizePublication(db, {
+      taskId: task.id,
+      leaseToken,
+      mediaId: item.id,
+      mediaVersion: 1,
+      runId: item.processingRunId as string,
+      reviewId: review.id,
+      publicBucket: "test-public",
+      objects: [],
+    });
+
+    const [title] = await db.db
+      .select({ title: mediaTable.title })
+      .from(mediaTable)
+      .where(eq(mediaTable.id, item.id));
+    await db.client.begin(async (tx) => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await insertCreatorNotification(tx, {
+          userId: ownerId,
+          mediaId: item.id,
+          mediaVersion: 1,
+          kind: "PUBLISHED",
+          mediaTitle: title.title,
+          message: "Your upload is now published and available to viewers.",
+        });
+      }
+    });
+
+    const completed = JSON.parse((await listNotifications(ownerId)).body).items as {
+      kind: string;
+    }[];
+    expect(completed.map((notification) => notification.kind).sort()).toEqual([
+      "PUBLISHED",
+      "REVIEW_APPROVED",
+    ]);
   });
 });

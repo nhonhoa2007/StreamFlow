@@ -1,0 +1,123 @@
+{
+  "recordedDate": "2026-11-25",
+  "scope": "Local completion of the four P0 verification gates left open on 2026-11-19; not a new capacity benchmark or production SLO.",
+  "workspaceTests": {
+    "command": "pnpm test --force --concurrency=1 -- --maxWorkers=3",
+    "passed": 501,
+    "failed": 0,
+    "skipped": 4,
+    "packages": {
+      "@streamflow/contracts": {
+        "passed": 65,
+        "skipped": 0
+      },
+      "@streamflow/logger": {
+        "passed": 6,
+        "skipped": 0
+      },
+      "@streamflow/storage": {
+        "passed": 12,
+        "skipped": 3
+      },
+      "@streamflow/config": {
+        "passed": 34,
+        "skipped": 0
+      },
+      "@streamflow/cache": {
+        "passed": 4,
+        "skipped": 0
+      },
+      "@streamflow/database": {
+        "passed": 45,
+        "skipped": 0
+      },
+      "@streamflow/web": {
+        "passed": 102,
+        "skipped": 0
+      },
+      "@streamflow/event-relay": {
+        "passed": 4,
+        "skipped": 0
+      },
+      "@streamflow/analytics-consumer": {
+        "passed": 1,
+        "skipped": 0
+      },
+      "@streamflow/api": {
+        "passed": 183,
+        "skipped": 1
+      },
+      "@streamflow/media-worker": {
+        "passed": 45,
+        "skipped": 0
+      }
+    },
+    "note": "Turbo strict environment filtering left four MinIO opt-in tests skipped in this aggregate run; all four passed through direct Vitest commands in storage-moderation-2026-11-25.json. Repeated worker checks are not additional unique tests."
+  },
+  "workspaceBuild": {
+    "command": "pnpm build --force",
+    "successfulTasks": 11,
+    "cachedTasks": 0
+  },
+  "typecheck": {
+    "command": "pnpm typecheck",
+    "successfulTasks": 17
+  },
+  "lint": {
+    "command": "pnpm check",
+    "passed": true
+  },
+  "nodeAcceptanceAndTooling": {
+    "command": "node --test infra/nginx/nginx.test.mjs infra/compose/compose-stage-b.test.mjs scripts/perf/run-staging-load.test.mjs infra/monitoring/monitoring.test.mjs scripts/acceptance.test.mjs infra/docker/dockerfile.test.mjs",
+    "passed": 28,
+    "failed": 0,
+    "skipped": 0
+  },
+  "gatewayRegression": {
+    "command": "RUN_NGINX_RATE_LIMIT_TESTS=1 node --test infra/nginx/nginx.test.mjs infra/nginx/rate-limit.integration.test.mjs",
+    "passed": 4,
+    "failed": 0,
+    "skipped": 0,
+    "edgeAdmission": {
+      "client-rate-limit.conf": {
+        "requests": 45,
+        "accepted": 21,
+        "rejected": 24,
+        "replicas": ["api-1", "api-2"]
+      },
+      "client-rate-limit.load.conf": {
+        "requests": 45,
+        "accepted": 45,
+        "rejected": 0,
+        "replicas": ["api-1", "api-2"]
+      }
+    },
+    "budgetRefillVerified": true,
+    "effectiveComposePolicySeparationVerified": true
+  },
+  "apiRateLimitAndMetrics": {
+    "command": "pnpm --filter @streamflow/api exec vitest run test/rate-limit.integration.test.ts test/metrics.integration.test.ts --maxWorkers=1",
+    "passed": 3,
+    "failed": 0,
+    "skipped": 0
+  },
+  "ci": {
+    "gatewayRegressionConfigured": true,
+    "relayRecoveryConfigured": true,
+    "hostedWorkflowExecuted": false
+  },
+  "applicationSourceSha256": {
+    "backend/apps/api/src/app.module.ts": "6f72994a03c0b0c8d63d4085856d65549b2fc2b66dd8f70cdf3899bb03f6d528",
+    "infra/nginx/nginx.conf": "f9b9ed8eb40d2aa70164d338b0a425571de5ab472c0ed026d0fec69f105e2ee0",
+    "infra/nginx/client-rate-limit.conf": "2825d451245f090489f1fcae8002600a96d7e5a2678b40e8c8aac74436630a18",
+    "infra/nginx/client-rate-limit.load.conf": "96e383a641b8f372fb60ac2cf68ef317be0a70e30a4465ab338029812c25caf2"
+  },
+  "cleanup": {
+    "verifierContainersRemoved": true,
+    "temporaryDockerDaemonStopped": true,
+    "temporaryBridgeRemoved": true,
+    "minioCredentialFileRemoved": true,
+    "existingDeploymentUntouched": true,
+    "testImagesAndBuildCacheRetained": true
+  }
+}
