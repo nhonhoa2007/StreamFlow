@@ -24,6 +24,7 @@
   },
   "devDependencies": {
     "@playwright/test": "1.65.0",
+    "@streamflow/database": "workspace:*",
     "@types/node": "^22.13.10",
     "@types/react": "^19.0.10",
     "@types/react-dom": "^19.0.4",

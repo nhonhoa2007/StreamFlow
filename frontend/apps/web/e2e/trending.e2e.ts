@@ -999,9 +999,7 @@ test("real-stack personalized recommendations follow each account's signals and 
     // Only synthetic titles created above receive controlled ranking labels. All
     // uploads, review decisions, HLS assets, auth and discovery responses are real.
     // This fixed loopback database is the demo, never the pre-existing Stage B stack.
-    const { createDatabase } = await import(
-      "../../../../backend/packages/database/dist/src/index.js"
-    );
+    const { createDatabase } = await import("@streamflow/database");
     const db = createDatabase(
       "postgres://streamflow:streamflow-demo@127.0.0.1:15432/streamflow_demo",
     );
