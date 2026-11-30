@@ -2,7 +2,7 @@
 
 Use this checklist against a clean local stack with legal seeded media. Record the date, commit, browser and API base URL for each run.
 
-Latest local record: **2026-11-29**, `6b87e96` plus the current acceptance working tree,
+Full local record: **2026-11-29**, acceptance changes subsequently committed as `dec18ee`,
 Chromium, web `http://127.0.0.1:13001`, API `http://127.0.0.1:13000`.
 Checked entries have recorded automated local evidence; unchecked entries retain
 manual or external checks, not an indication that the feature is unimplemented.
@@ -11,12 +11,21 @@ the [local follow-up](../experiments/019-local-acceptance-follow-up.md),
 the [remaining website acceptance](../experiments/020-website-acceptance-and-history.md)
 and the [local/future release procedure](../runbooks/expansion-release.md).
 
+Follow-up **2026-11-30**, application source `32ff29b`: clean-checkout CI dependency
+repair, focused local verification and manual related-title checks at desktop
+1440 × 1000 and mobile-emulated 390 × 844. Earlier checked entries retain their
+own run scopes; the full local acceptance suite was not rerun for this follow-up.
+See [Experiment 021](../experiments/021-ci-and-related-ui-follow-up.md).
+Hosted [CI run 46427193092](https://github.com/nhonhoa2007/StreamFlow/actions/runs/46427193092)
+passed for `32ff29b` with zero annotations, including the full default browser
+suite and separate recommendation telemetry checks.
+
 ## Guest
 
 - [x] Home loads featured, film, audio and recently added content.
 - [x] Discovery shows up to ten public playable titles as Trending now, labels empty/stale ranking as Recently published, and stays hidden when disabled or unavailable. Ranked/error UI uses browser fixtures; real-stack fallback and projection/API are checked separately.
 - [x] Search supports URL-backed query, media type, classification, sort and duration/date filters.
-- [x] Generated audio/video detail opens and playback actions start real local HLS playback. Review related-title presentation manually.
+- [x] Generated audio/video detail opens and playback actions start real local HLS playback. Related-title presentation, current-title exclusion, horizontal scrolling, Open/Play and desktop View all were checked manually against the real demo at desktop and mobile-emulated sizes on 2026-11-30.
 - [x] HLS video/audio player shows buffering and recoverable error states; playback speed and quality controls are labelled and change the media element. Browser cases delay/abort one real manifest request, then retry real local HLS.
 - [x] Library, playlists, profile and Studio show sign-in guidance without exposing private data.
 

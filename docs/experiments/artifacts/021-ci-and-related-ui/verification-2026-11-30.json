@@ -1,0 +1,190 @@
+{
+  "date": "2026-11-30",
+  "timezone": "Asia/Ho_Chi_Minh",
+  "localOnlyConfirmed": true,
+  "applicationSource": "32ff29b315f4ced88009e70998862adca7066378",
+  "baselineSource": "58e49a4a8bd3326da1af6132c85b754bc1e3485e",
+  "node": "26.8.1",
+  "pnpm": "10.33.2",
+  "browser": "Chromium through Chrome DevTools",
+  "hostedCI": {
+    "runId": 46427193092,
+    "url": "https://github.com/nhonhoa2007/StreamFlow/actions/runs/46427193092",
+    "headSha": "32ff29b315f4ced88009e70998862adca7066378",
+    "status": "completed",
+    "conclusion": "success",
+    "annotations": 0,
+    "defaultBrowser": { "passed": 37, "skipped": 3 },
+    "recommendationBrowser": { "passed": 2, "overlapWithDefault": 1 },
+    "liveProviderRerun": false
+  },
+  "web": "http://127.0.0.1:13001",
+  "api": "http://127.0.0.1:13000",
+  "verification": {
+    "cleanTypecheckBefore": {
+      "exitCode": 2,
+      "error": "TS2307",
+      "tasks": ["@streamflow/contracts#build", "@streamflow/web#typecheck"]
+    },
+    "cleanTypecheckAfter": {
+      "exitCode": 0,
+      "successfulTasks": 3,
+      "webPrerequisites": ["@streamflow/contracts#build", "@streamflow/database#build"]
+    },
+    "workspaceTypecheck": {
+      "exitCode": 0,
+      "successfulTasks": 17
+    },
+    "webTests": {
+      "exitCode": 0,
+      "passed": 151,
+      "files": 36
+    },
+    "serialWorkspaceBuild": {
+      "exitCode": 0,
+      "successfulTasks": 11
+    },
+    "lint": {
+      "exitCode": 0,
+      "checkedFiles": 445
+    },
+    "repositoryAcceptanceAndLayout": {
+      "exitCode": 0,
+      "passed": 19
+    },
+    "realStackBrowser": {
+      "exitCode": 0,
+      "passed": 2,
+      "seconds": 32.3,
+      "rolloutPercent": 100,
+      "accounts": "synthetic only"
+    }
+  },
+  "relatedDesktop": {
+    "url": "http://127.0.0.1:13001/media/f206baa0-1b03-486f-8da0-8705e8c7c287",
+    "viewport": {
+      "width": 1440,
+      "height": 1000
+    },
+    "currentId": "f206baa0-1b03-486f-8da0-8705e8c7c287",
+    "expectedIds": [
+      "11b16ab3-7676-4188-9c30-5ad56cda71a6",
+      "8715fe70-e5b4-4ecd-8e82-a35ed84ac315",
+      "43812d65-c3d2-4b16-872c-cf7a51afad6e",
+      "470fa1a3-d88b-41b2-99e6-f6d9a1ac402a",
+      "d80db51c-fade-4033-97cf-4c072d2356ad",
+      "66a498b2-2aca-4a67-8955-6e0cbd0e50fe",
+      "b8f9869f-d171-4ec9-ab32-327cf15b7d85"
+    ],
+    "expectedTitles": [
+      "Reviewed upload 18cdcc2c-9c30-4ec3-9a30-82cf8b9d3b8e revised",
+      "Reviewed upload c649ee83-8324-45ab-b058-0efb6bd764a9 revised",
+      "Reviewed upload 7098c603-4d78-4703-a510-0ae7b38eeb56 revised",
+      "Reviewed upload 649d1a4a-db45-4c3f-a17b-ea7a38cf5a94 revised",
+      "Reviewed upload 6b12253a-b755-49b7-ac54-a0a78ff0a273 revised",
+      "Reviewed upload 5471e941-6d16-4a59-8ca4-11bf56c9e19a revised",
+      "StreamFlow Demo Audio"
+    ],
+    "titles": [
+      "Reviewed upload 18cdcc2c-9c30-4ec3-9a30-82cf8b9d3b8e revised",
+      "Reviewed upload c649ee83-8324-45ab-b058-0efb6bd764a9 revised",
+      "Reviewed upload 7098c603-4d78-4703-a510-0ae7b38eeb56 revised",
+      "Reviewed upload 649d1a4a-db45-4c3f-a17b-ea7a38cf5a94 revised",
+      "Reviewed upload 6b12253a-b755-49b7-ac54-a0a78ff0a273 revised",
+      "Reviewed upload 5471e941-6d16-4a59-8ca4-11bf56c9e19a revised",
+      "StreamFlow Demo Audio"
+    ],
+    "apiOrderMatches": true,
+    "currentExcluded": true,
+    "horizontalPageOverflow": false,
+    "rail": {
+      "width": 1259,
+      "scrollWidth": 2056,
+      "viewAllVisible": true,
+      "viewAllHref": "/search"
+    },
+    "focused": "View all "
+  },
+  "relatedDesktopPlayback": {
+    "title": "Reviewed upload 18cdcc2c-9c30-4ec3-9a30-82cf8b9d3b8e revised",
+    "currentTime": 0.277,
+    "duration": 5.083332,
+    "readyState": 4,
+    "error": null,
+    "source": "blob:http://127.0.0.1:13001/f738c01b-182f-4d21-adb1-baa6d1a3a149"
+  },
+  "relatedMobile": {
+    "url": "http://127.0.0.1:13001/media/b8f9869f-d171-4ec9-ab32-327cf15b7d85",
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "currentId": "b8f9869f-d171-4ec9-ab32-327cf15b7d85",
+    "expectedIds": [
+      "f206baa0-1b03-486f-8da0-8705e8c7c287",
+      "11b16ab3-7676-4188-9c30-5ad56cda71a6",
+      "8715fe70-e5b4-4ecd-8e82-a35ed84ac315",
+      "43812d65-c3d2-4b16-872c-cf7a51afad6e",
+      "470fa1a3-d88b-41b2-99e6-f6d9a1ac402a",
+      "d80db51c-fade-4033-97cf-4c072d2356ad",
+      "66a498b2-2aca-4a67-8955-6e0cbd0e50fe"
+    ],
+    "apiOrderMatches": true,
+    "currentExcluded": true,
+    "horizontalPageOverflow": false,
+    "rail": {
+      "count": 7,
+      "width": 350,
+      "scrollWidth": 1776,
+      "viewAllVisible": false,
+      "controlsOpacity": "1",
+      "playButton": {
+        "x": 32.79999923706055,
+        "y": 554.7875366210938,
+        "width": 44,
+        "height": 44,
+        "top": 554.7875366210938,
+        "right": 76.79999923706055,
+        "bottom": 598.7875366210938,
+        "left": 32.79999923706055
+      }
+    }
+  },
+  "relatedMobileVideo": {
+    "url": "http://127.0.0.1:13001/media/f206baa0-1b03-486f-8da0-8705e8c7c287",
+    "title": "Reviewed upload f3a64be2-e655-43c2-8450-36ed0a5db889 revised",
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "horizontalPageOverflow": false,
+    "currentExcluded": true,
+    "railScrollLeft": 1425.5999755859375,
+    "relatedCount": 7
+  },
+  "relatedMobilePlayback": {
+    "title": "StreamFlow Demo Audio",
+    "kind": "AUDIO",
+    "currentTime": 0.258849,
+    "duration": 6.037164,
+    "readyState": 4,
+    "error": null,
+    "source": "blob:http://127.0.0.1:13001/4350e146-5b97-4299-9019-0f6ef303e6df"
+  },
+  "relatedViewAll": {
+    "destination": "/search"
+  },
+  "environmentPreservation": {
+    "stageBContainers": 10,
+    "idsAndStartTimesUnchanged": true,
+    "demoApplicationStopped": true,
+    "demoContainersAndNetworkRemoved": true,
+    "demoNamedVolumesRetained": true
+  },
+  "limitations": [
+    "No target deployment or configured CDN",
+    "No new capacity/cluster or production-sized recovery exercise",
+    "No real-user comparison or seven-day return measurement",
+    "Mobile browser emulation only"
+  ]
+}

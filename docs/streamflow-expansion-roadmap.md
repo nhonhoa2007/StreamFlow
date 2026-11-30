@@ -4,6 +4,8 @@ Mục tiêu đề xuất là giúp người xem khám phá và quay lại nội 
 
 **Cập nhật ngày 2026-11-29 — nghiệm thu local và CI.** P0, P1.1, P2.1 và P2.2 đã có nghiệm thu cục bộ; đợt này hoàn tất nghiệm thu P2.3 và chạy lại bộ kiểm tra phát hành local. CI hosted sau đó đã thành công tại [run 46254226320](https://github.com/nhonhoa2007/StreamFlow/actions/runs/46254226320) cho commit `6b87e9664c47ad2900a811075c8165d5a43a0d2a`, không có annotation. P1.2 đã có pilot kỹ thuật, chưa có nhóm người dùng thật hoặc baseline quay lại sau 7 ngày. Triển khai staging và thử nghiệm người dùng thật vẫn để cho đợt sau. Chưa chạy phép đo năng lực mới; mốc cao nhất vẫn là 1.000 phiên mô phỏng trong 60 phút ngày 2026-11-19. [Nghiệm thu P2.3](experiments/018-creator-analytics-and-local-release.md) · [Bổ sung nghiệm thu history/review và sửa gateway local](experiments/019-local-acceptance-follow-up.md) · [Quy trình phát hành đã chuẩn bị](runbooks/expansion-release.md). Lịch bên dưới là lịch đề xuất ban đầu, không phải số tuần công việc còn lại.
 
+**Bổ sung ngày 2026-11-30 — hoàn tất local.** Đã sửa dependency của browser test để typecheck chạy được từ checkout sạch; [CI run 46427193092](https://github.com/nhonhoa2007/StreamFlow/actions/runs/46427193092) pass toàn bộ cho application commit `32ff29b`, không có annotation. Đã kiểm tra thủ công phần nội dung liên quan ở desktop/mobile emulation và lưu ảnh, số đo. Chủ dự án chọn hoàn tất local trước; các bước deployment/CDN, năng lực, phục hồi và thử nghiệm người dùng thật vẫn để cho đợt sau. Không thay đổi mốc tải đã đo. [Báo cáo bổ sung](experiments/021-ci-and-related-ui-follow-up.md).
+
 ## Thứ tự ưu tiên
 
 | Mức | Hạng mục | Kết quả cần có | Công sức dự kiến |

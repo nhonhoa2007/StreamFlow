@@ -103,3 +103,28 @@ viewers for sixty minutes on 2026-11-19.
   existing Stage B services.
 - [x] Record results and external dependencies in
   [Experiment 020](../../experiments/020-website-acceptance-and-history.md).
+
+## CI repair and manual UI follow-up — 2026-11-30
+
+The project owner confirmed local-only completion for this follow-up.
+
+- [x] Reproduce the latest hosted `TS2307` failure in a clean source archive,
+  declare the web test's database workspace dependency and use its package export.
+  Verify the dependency graph and passing clean-checkout typecheck.
+- [x] Run forced workspace types/build, frontend tests and both enabled-pilot
+  real-stack browser cases against the corrected import.
+- [x] Verify the pushed application revision `32ff29b` with hosted
+  [CI run 46427193092](https://github.com/nhonhoa2007/StreamFlow/actions/runs/46427193092):
+  all workflow steps passed with zero annotations.
+- [x] Close the remaining manual related-title presentation check on desktop and
+  mobile emulation, including real API order/exclusion, scrolling, navigation,
+  keyboard controls and actual video/audio playback.
+- [x] Inspect deployment context without changing Stage B services; record the
+  missing target/access dependencies separately from completed local work.
+- [x] Retain screenshots and verification results in
+  [Experiment 021](../../experiments/021-ci-and-related-ui-follow-up.md).
+
+Target deployment/CDN, representative capacity/Kubernetes and production-sized
+recovery checks still require an identified environment and access. A real-user
+pilot and seven-day return baseline still require real traffic and its defined
+observation window.
