@@ -54,8 +54,8 @@ surface, not only the recommendation rail.
 1. **Privacy-scoped exposure rows plus daily aggregate settlement (chosen).**
    Store a domain-separated HMAC account key, period, variant, exposure UTC day,
    and one return timestamp until the D+7 day closes. Settle mature rows into a
-   daily aggregate table and delete the pseudonymous rows. This preserves unique
-   denominators and exact-day semantics while keeping the API aggregate-only.
+   daily aggregate table and mark the pseudonymous rows settled. This preserves
+   unique denominators and exact-day semantics while keeping the API aggregate-only.
 2. **Reuse discovery events with an account key.** This adds identity-like data
    to an existing conversion projection, couples retention to rail event
    semantics, and makes privacy/deletion boundaries harder to reason about.
@@ -81,7 +81,7 @@ The row stores only:
 
 ```text
 retention_key, experiment_version, experiment, exposure_day,
-first_exposed_at, returned_at
+first_exposed_at, returned_at, settled_at
 ```
 
 `retention_key` is never returned, logged, or accepted from an authenticated
@@ -108,11 +108,14 @@ remain unchanged and are not used as the retention return signal.
 Add `recommendation_retention_daily`, keyed by experiment version, exposure day,
 and variant, with `eligible_exposures`, `d7_returns`, and `settled_at`. An admin
 metrics read first settles rows whose D+7 calendar day is fully closed
-(`exposure_day < current_utc_date - 7`) in one transaction, then removes their
-pseudonymous exposure rows. Rows for the current D+7 day stay immature and are
-excluded from the denominator until the next UTC day. Retain only a bounded
-rolling local window of aggregate days; dated snapshots are the responsibility of
-the future release runbook.
+(`exposure_day < current_utc_date - 7`) in one transaction and marks those
+exposure rows settled. Rows for the current D+7 day stay immature and are
+excluded from the denominator until the next UTC day. Keep the pseudonymous
+membership rows for the life of the frozen experiment version so repeated
+impressions cannot create a second denominator entry; rotate the version before
+purging an old period after its aggregate snapshot is retained. The aggregate
+table is bounded to the existing 30-day local analytics horizon; dated snapshots
+are the responsibility of the future release runbook.
 
 Add an administrator-only endpoint with no query parameters:
 
