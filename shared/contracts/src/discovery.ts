@@ -189,6 +189,65 @@ export const RecommendationMetricsResponseSchema = z.object({
 });
 export type RecommendationMetricsResponse = z.infer<typeof RecommendationMetricsResponseSchema>;
 
+const RecommendationExperimentVersionSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/);
+
+export const RecommendationRetentionMetricsResponseSchema = z
+  .object({
+    asOf: z.string().datetime(),
+    windowStart: z.string().datetime(),
+    windowEnd: z.string().datetime(),
+    experimentVersion: RecommendationExperimentVersionSchema,
+    cohorts: z.array(
+      z
+        .object({
+          exposureDay: z.string().date(),
+          experiment: RecommendationExperimentSchema,
+          eligibleExposures: z.number().int().nonnegative(),
+          d7Returns: z.number().int().nonnegative(),
+          d7Rate: z.number().min(0).max(1).nullable(),
+          matured: z.boolean(),
+        })
+        .strict()
+        .superRefine((cohort, context) => {
+          if (cohort.d7Returns > cohort.eligibleExposures) {
+            context.addIssue({
+              code: "custom",
+              path: ["d7Returns"],
+              message: "Returns cannot exceed eligible exposures",
+            });
+          }
+          const expectedRate =
+            cohort.matured && cohort.eligibleExposures > 0
+              ? cohort.d7Returns / cohort.eligibleExposures
+              : null;
+          if (
+            (expectedRate === null && cohort.d7Rate !== null) ||
+            (expectedRate !== null &&
+              (cohort.d7Rate === null || Math.abs(cohort.d7Rate - expectedRate) > 1e-9))
+          ) {
+            context.addIssue({
+              code: "custom",
+              path: ["d7Rate"],
+              message: "Rate must match mature aggregate counts",
+            });
+          }
+          if (!cohort.matured && (cohort.eligibleExposures !== 0 || cohort.d7Returns !== 0)) {
+            context.addIssue({
+              code: "custom",
+              path: ["matured"],
+              message: "Immature cohorts are excluded from eligible totals",
+            });
+          }
+        }),
+    ),
+  })
+  .strict();
+export type RecommendationRetentionMetricsResponse = z.infer<
+  typeof RecommendationRetentionMetricsResponseSchema
+>;
+
 export const DiscoveryInteractionSchema = z
   .object({
     eventId: z.string().uuid(),

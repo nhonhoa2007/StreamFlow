@@ -232,6 +232,10 @@ export const recommendationsRolloutPercentSchema = z
     z.number().int().min(0).max(100),
   )
   .default(10);
+export const recommendationsExperimentVersionSchema = z
+  .string()
+  .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/)
+  .default("local-v1");
 
 const ApiEnvRawSchema = z
   .object({
@@ -243,6 +247,7 @@ const ApiEnvRawSchema = z
     TRENDING_MAX_LAG_SECONDS: trendingMaxLagSecondsSchema,
     RECOMMENDATIONS_ENABLED: recommendationsEnabledSchema,
     RECOMMENDATIONS_ROLLOUT_PERCENT: recommendationsRolloutPercentSchema,
+    RECOMMENDATIONS_EXPERIMENT_VERSION: recommendationsExperimentVersionSchema,
     ENABLE_SWAGGER: z.enum(["true", "false"]).optional(),
     KKPHIM_API_BASE_URL: httpOrigin.default("https://phimapi.com"),
     KKPHIM_TIMEOUT_MS: z

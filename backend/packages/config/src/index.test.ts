@@ -46,6 +46,7 @@ describe("parseApiEnv", () => {
       TRENDING_MAX_LAG_SECONDS: 60,
       RECOMMENDATIONS_ENABLED: "false",
       RECOMMENDATIONS_ROLLOUT_PERCENT: 10,
+      RECOMMENDATIONS_EXPERIMENT_VERSION: "local-v1",
       REDIS_URL: "redis://127.0.0.1:6379",
       CACHE_TTL_SECONDS: 60,
       KKPHIM_API_BASE_URL: "https://phimapi.com",
@@ -101,6 +102,7 @@ describe("parseApiEnv", () => {
       TRENDING_MAX_LAG_SECONDS: 60,
       RECOMMENDATIONS_ENABLED: "false",
       RECOMMENDATIONS_ROLLOUT_PERCENT: 10,
+      RECOMMENDATIONS_EXPERIMENT_VERSION: "local-v1",
       REDIS_URL: "redis://cache.internal:6380",
       CACHE_TTL_SECONDS: 120,
       KKPHIM_API_BASE_URL: "https://phimapi.com",
@@ -188,6 +190,29 @@ describe("parseApiEnv", () => {
       }),
     ).toThrow(/RECOMMENDATIONS_ENABLED/);
   });
+
+  it("accepts a configured recommendation experiment version", () => {
+    expect(
+      parseValidEnv({
+        DATABASE_URL: validDbUrl,
+        JWT_SECRET: validJwtSecret,
+        RECOMMENDATIONS_EXPERIMENT_VERSION: "pilot-2026-12",
+      }).RECOMMENDATIONS_EXPERIMENT_VERSION,
+    ).toBe("pilot-2026-12");
+  });
+
+  it.each(["", "not a version", "x".repeat(129)])(
+    "rejects invalid experiment versions",
+    (value) => {
+      expect(() =>
+        parseValidEnv({
+          DATABASE_URL: validDbUrl,
+          JWT_SECRET: validJwtSecret,
+          RECOMMENDATIONS_EXPERIMENT_VERSION: value,
+        }),
+      ).toThrow(/RECOMMENDATIONS_EXPERIMENT_VERSION/);
+    },
+  );
 
   it.each(["yes", "1", "TRUE"])("rejects ambiguous discovery flags (%s)", (value) => {
     expect(() =>

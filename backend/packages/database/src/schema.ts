@@ -719,6 +719,92 @@ export const recommendationFeedRequestsTable = pgTable(
   ],
 );
 
+/** Pseudonymous recommendation membership is retained to prevent denominator replay. */
+export const recommendationRetentionExposuresTable = pgTable(
+  "recommendation_retention_exposures",
+  {
+    retentionKey: varchar("retention_key", { length: 64 }).notNull(),
+    experimentVersion: varchar("experiment_version", { length: 128 }).notNull(),
+    experiment: varchar("experiment", { length: 20 }).$type<"control" | "treatment">().notNull(),
+    exposureDay: date("exposure_day", { mode: "string" }).notNull(),
+    firstExposedAt: timestamp("first_exposed_at", { withTimezone: true }).notNull(),
+    returnedAt: timestamp("returned_at", { withTimezone: true }),
+    settledAt: timestamp("settled_at", { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("recommendation_retention_exposures_version_key_idx").on(
+      table.experimentVersion,
+      table.retentionKey,
+    ),
+    index("recommendation_retention_exposures_version_day_idx").on(
+      table.experimentVersion,
+      table.exposureDay,
+      table.experiment,
+    ),
+    index("recommendation_retention_exposures_key_day_idx").on(
+      table.retentionKey,
+      table.exposureDay,
+    ),
+    check(
+      "recommendation_retention_exposures_key_valid",
+      sql`${table.retentionKey} ~ '^[a-f0-9]{64}$'`,
+    ),
+    check(
+      "recommendation_retention_exposures_version_valid",
+      sql`${table.experimentVersion} ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'`,
+    ),
+    check(
+      "recommendation_retention_exposures_experiment_valid",
+      sql`${table.experiment} in ('control', 'treatment')`,
+    ),
+    check(
+      "recommendation_retention_exposures_first_day_valid",
+      sql`(${table.firstExposedAt} at time zone 'UTC')::date = ${table.exposureDay}`,
+    ),
+    check(
+      "recommendation_retention_exposures_return_day_valid",
+      sql`${table.returnedAt} is null or (${table.returnedAt} at time zone 'UTC')::date = ${table.exposureDay} + 7`,
+    ),
+  ],
+);
+
+/** Aggregate D+7 outcomes, with one mature row per experiment-period UTC cohort. */
+export const recommendationRetentionDailyTable = pgTable(
+  "recommendation_retention_daily",
+  {
+    experimentVersion: varchar("experiment_version", { length: 128 }).notNull(),
+    exposureDay: date("exposure_day", { mode: "string" }).notNull(),
+    experiment: varchar("experiment", { length: 20 }).$type<"control" | "treatment">().notNull(),
+    eligibleExposures: bigint("eligible_exposures", { mode: "number" }).notNull().default(0),
+    d7Returns: bigint("d7_returns", { mode: "number" }).notNull().default(0),
+    settledAt: timestamp("settled_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: "recommendation_retention_daily_pk",
+      columns: [table.experimentVersion, table.exposureDay, table.experiment],
+    }),
+    index("recommendation_retention_daily_day_idx").on(table.exposureDay, table.experimentVersion),
+    check(
+      "recommendation_retention_daily_version_valid",
+      sql`${table.experimentVersion} ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'`,
+    ),
+    check(
+      "recommendation_retention_daily_experiment_valid",
+      sql`${table.experiment} in ('control', 'treatment')`,
+    ),
+    check(
+      "recommendation_retention_daily_eligible_nonnegative",
+      sql`${table.eligibleExposures} >= 0`,
+    ),
+    check("recommendation_retention_daily_returns_nonnegative", sql`${table.d7Returns} >= 0`),
+    check(
+      "recommendation_retention_daily_returns_bounded",
+      sql`${table.d7Returns} <= ${table.eligibleExposures}`,
+    ),
+  ],
+);
+
 export type UserSelect = typeof usersTable.$inferSelect;
 export type UserInsert = typeof usersTable.$inferInsert;
 export type RefreshSessionSelect = typeof refreshSessionsTable.$inferSelect;

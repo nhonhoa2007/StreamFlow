@@ -5,6 +5,7 @@ import {
   DiscoveryMetricsResponseSchema,
   RecommendationFeedResponseSchema,
   RecommendationMetricsResponseSchema,
+  RecommendationRetentionMetricsResponseSchema,
   TrendingFeedResponseSchema,
 } from "./discovery.js";
 
@@ -187,6 +188,48 @@ describe("recommendation contracts", () => {
       RecommendationMetricsResponseSchema.safeParse({
         ...metrics,
         variants: metrics.variants.map((variant) => ({ ...variant, fallbackRate: 1.1 })),
+      }).success,
+    ).toBe(false);
+  });
+
+  it("validates aggregate retention cohorts including immature and zero-denominator rows", () => {
+    const metrics = {
+      asOf: "2026-12-01T12:00:00.000Z",
+      windowStart: "2026-11-02T00:00:00.000Z",
+      windowEnd: "2026-12-02T00:00:00.000Z",
+      experimentVersion: "local-v1",
+      cohorts: [
+        {
+          exposureDay: "2026-11-20",
+          experiment: "control",
+          eligibleExposures: 8,
+          d7Returns: 2,
+          d7Rate: 0.25,
+          matured: true,
+        },
+        {
+          exposureDay: "2026-11-21",
+          experiment: "treatment",
+          eligibleExposures: 0,
+          d7Returns: 0,
+          d7Rate: null,
+          matured: true,
+        },
+        {
+          exposureDay: "2026-12-01",
+          experiment: "treatment",
+          eligibleExposures: 0,
+          d7Returns: 0,
+          d7Rate: null,
+          matured: false,
+        },
+      ],
+    };
+    expect(RecommendationRetentionMetricsResponseSchema.safeParse(metrics).success).toBe(true);
+    expect(
+      RecommendationRetentionMetricsResponseSchema.safeParse({
+        ...metrics,
+        cohorts: [{ ...metrics.cohorts[0], d7Rate: 0.75 }],
       }).success,
     ).toBe(false);
   });

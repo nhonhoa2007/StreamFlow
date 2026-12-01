@@ -19,6 +19,14 @@ const TrackingContextSchema = z
       .string()
       .regex(/^[a-f0-9]{64}$/)
       .optional(),
+    experimentVersion: z
+      .string()
+      .regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/)
+      .optional(),
+    retentionKey: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
     purpose: z.literal(TOKEN_PURPOSE),
     iss: z.literal(TOKEN_ISSUER),
     aud: z.literal(TOKEN_AUDIENCE),
@@ -26,14 +34,25 @@ const TrackingContextSchema = z
     exp: z.number().int().positive(),
   })
   .strict()
-  .refine((value) => Boolean(value.experiment) === Boolean(value.accountKey))
+  .refine(
+    (value) =>
+      Boolean(value.experiment) === Boolean(value.accountKey) &&
+      Boolean(value.experimentVersion) === Boolean(value.retentionKey) &&
+      (!value.experimentVersion || Boolean(value.experiment)),
+  )
   .refine((value) => value.source !== "personalized" || value.experiment === "treatment")
   .refine((value) => new Set(value.mediaIds).size === value.mediaIds.length)
   .refine((value) => value.exp > value.iat && value.exp - value.iat <= TOKEN_LIFETIME_SECONDS);
 
 export type DiscoveryTrackingContext = Pick<
   z.infer<typeof TrackingContextSchema>,
-  "viewId" | "source" | "mediaIds" | "experiment" | "accountKey"
+  | "viewId"
+  | "source"
+  | "mediaIds"
+  | "experiment"
+  | "accountKey"
+  | "experimentVersion"
+  | "retentionKey"
 >;
 
 function signingKey(secret: string): Buffer {
@@ -42,6 +61,14 @@ function signingKey(secret: string): Buffer {
 
 function accountKey(secret: string, userId: string): string {
   const key = createHmac("sha256", secret).update("streamflow.recommendations.account.v1").digest();
+  return createHmac("sha256", key).update(userId).digest("hex");
+}
+
+/** Domain-separated pseudonymous identity reserved for recommendation retention. */
+export function recommendationRetentionKey(secret: string, userId: string): string {
+  const key = createHmac("sha256", secret)
+    .update("streamflow.recommendations.retention.v1")
+    .digest();
   return createHmac("sha256", key).update(userId).digest("hex");
 }
 
@@ -74,8 +101,16 @@ export function createDiscoveryToken(
   secret: string,
   source: DiscoveryTrackingContext["source"],
   mediaIds: string[],
-  experiment?: { variant: "control" | "treatment"; userId: string },
+  experiment?: {
+    variant: "control" | "treatment";
+    userId: string;
+    experimentVersion?: string;
+  },
 ): string {
+  const experimentVersion = experiment?.experimentVersion ?? "local-v1";
+  if (experiment && !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(experimentVersion)) {
+    throw new Error("Invalid recommendation experiment version");
+  }
   return jwt.sign(
     {
       viewId: randomUUID(),
@@ -83,7 +118,12 @@ export function createDiscoveryToken(
       mediaIds,
       purpose: TOKEN_PURPOSE,
       ...(experiment
-        ? { experiment: experiment.variant, accountKey: accountKey(secret, experiment.userId) }
+        ? {
+            experiment: experiment.variant,
+            accountKey: accountKey(secret, experiment.userId),
+            experimentVersion,
+            retentionKey: recommendationRetentionKey(secret, experiment.userId),
+          }
         : {}),
     },
     signingKey(secret),
@@ -122,6 +162,17 @@ export function verifyDiscoveryToken(secret: string, token: string): DiscoveryTr
     viewId: parsed.viewId,
     source: parsed.source,
     mediaIds: parsed.mediaIds,
-    ...(parsed.experiment ? { experiment: parsed.experiment, accountKey: parsed.accountKey } : {}),
+    ...(parsed.experiment
+      ? {
+          experiment: parsed.experiment,
+          accountKey: parsed.accountKey,
+          ...(parsed.experimentVersion && parsed.retentionKey
+            ? {
+                experimentVersion: parsed.experimentVersion,
+                retentionKey: parsed.retentionKey,
+              }
+            : {}),
+        }
+      : {}),
   };
 }
