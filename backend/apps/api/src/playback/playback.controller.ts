@@ -14,6 +14,7 @@ import {
 import { ApiTags } from "@nestjs/swagger";
 import { UpdateProgressSchema } from "@streamflow/contracts";
 import type { FastifyRequest } from "fastify";
+import { z } from "zod";
 import type { RequestUser } from "../auth/auth.guard.js";
 import { Public } from "../auth/public.decorator.js";
 import { ApiAuthenticated, ApiEndpoint } from "../swagger/decorators.js";
@@ -67,6 +68,28 @@ export class PlaybackController {
     }
     const userId = this.getUserId(req);
     return this.playbackService.updateProgress(sessionId, userId, parsed.data);
+  }
+
+  @Post("v1/playback/sessions/:id/playing")
+  @HttpCode(HttpStatus.OK)
+  @ApiEndpoint({
+    summary: "Confirm actual playback",
+    description: "Accepts an empty body and verifies session ownership and playable media.",
+    body: api.PlaybackPlayingRequestSchema,
+    response: api.PlaybackPlayingResponseSchema,
+  })
+  @ApiAuthenticated()
+  async confirmPlaying(
+    @Param("id") sessionId: string,
+    @Body() body: unknown,
+    @Req() req: FastifyRequest,
+  ) {
+    const parsedId = z.string().uuid().safeParse(sessionId);
+    const parsedBody = api.PlaybackPlayingRequestSchema.safeParse(body === undefined ? {} : body);
+    if (!parsedId.success || !parsedBody.success) {
+      throw new BadRequestException("Invalid playback confirmation");
+    }
+    return this.playbackService.confirmPlaying(parsedId.data, this.getUserId(req));
   }
 
   @Public()

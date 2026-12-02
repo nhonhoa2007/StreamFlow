@@ -16,6 +16,8 @@ import {
   RecommendationFeedResponseSchema,
   type RecommendationMetricsResponse,
   RecommendationMetricsResponseSchema,
+  type RecommendationRetentionMetricsResponse,
+  RecommendationRetentionMetricsResponseSchema,
   type TrendingFeedResponse,
   TrendingFeedResponseSchema,
 } from "@streamflow/contracts";
@@ -25,6 +27,7 @@ import {
   getPersonalizedRecommendations,
   getPublicPlayableMediaIds,
   getRecommendationMetrics,
+  getRecommendationRetentionMetrics,
   getTrendingSnapshot,
   listMediaKeyset,
   recordDiscoveryInteraction,
@@ -47,6 +50,7 @@ export interface DiscoveryConfig {
   KAFKA_CONSUMER_GROUP?: string;
   RECOMMENDATIONS_ENABLED?: "true" | "false";
   RECOMMENDATIONS_ROLLOUT_PERCENT?: number;
+  RECOMMENDATIONS_EXPERIMENT_VERSION?: string;
 }
 
 @Injectable()
@@ -146,14 +150,27 @@ export class DiscoveryService {
       const visible = await getPublicPlayableMediaIds(this.databaseHandle.db, [data.mediaId]);
       if (visible.length === 0) throw new NotFoundException("Media item not found");
     }
-    return recordDiscoveryInteraction(this.databaseHandle.client, {
+    const result = await recordDiscoveryInteraction(this.databaseHandle.client, {
       eventId: data.eventId,
       viewId: context.viewId,
       source: context.source,
       ...(context.experiment ? { experiment: context.experiment } : {}),
       type: data.type,
       ...(data.mediaId ? { mediaId: data.mediaId } : {}),
+      ...(data.type === "impression" &&
+      context.experiment &&
+      context.experimentVersion &&
+      context.retentionKey
+        ? {
+            retentionExposure: {
+              retentionKey: context.retentionKey,
+              experimentVersion: context.experimentVersion,
+              observedAt: new Date(),
+            },
+          }
+        : {}),
     });
+    return result;
   }
 
   async confirmPlayback(
@@ -241,7 +258,11 @@ export class DiscoveryService {
               this.config.JWT_SECRET,
               source,
               items.map(({ id }) => id),
-              { variant: experiment, userId },
+              {
+                variant: experiment,
+                userId,
+                experimentVersion: this.config.RECOMMENDATIONS_EXPERIMENT_VERSION ?? "local-v1",
+              },
             )
           : null,
       });
@@ -276,6 +297,14 @@ export class DiscoveryService {
   async recommendationMetrics(): Promise<RecommendationMetricsResponse> {
     return RecommendationMetricsResponseSchema.parse(
       await getRecommendationMetrics(this.databaseHandle),
+    );
+  }
+
+  async recommendationRetentionMetrics(): Promise<RecommendationRetentionMetricsResponse> {
+    return RecommendationRetentionMetricsResponseSchema.parse(
+      await getRecommendationRetentionMetrics(this.databaseHandle, {
+        experimentVersion: this.config.RECOMMENDATIONS_EXPERIMENT_VERSION ?? "local-v1",
+      }),
     );
   }
 }

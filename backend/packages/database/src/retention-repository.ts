@@ -35,7 +35,7 @@ export interface RecordRecommendationExposureInput {
 
 /** Inserts a signed recommendation exposure once per retention period and account key. */
 export async function recordRecommendationExposure(
-  client: postgres.Sql,
+  client: postgres.Sql | postgres.TransactionSql,
   input: RecordRecommendationExposureInput,
 ): Promise<{ recorded: boolean }> {
   validateRetentionKey(input.retentionKey);
@@ -64,7 +64,7 @@ export interface RecordPlaybackReturnInput {
 
 /** Marks unreturned exposure rows for the exact D+7 UTC date, including retries safely. */
 export async function recordPlaybackReturn(
-  client: postgres.Sql,
+  client: postgres.Sql | postgres.TransactionSql,
   input: RecordPlaybackReturnInput,
 ): Promise<{ recorded: boolean }> {
   validateRetentionKey(input.retentionKey);

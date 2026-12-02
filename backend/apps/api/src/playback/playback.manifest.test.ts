@@ -23,7 +23,10 @@ describe("playback source selection", () => {
         { kind: "SOURCE_AUDIO", storageScope: "PRIVATE", objectKey: "originals/recording.mp3" },
         { kind: "HLS_PLAYLIST", storageScope: "PUBLIC", objectKey: "published/media/master.m3u8" },
       ]),
-      { STORAGE_PUBLIC_URL: "https://media.example.com" },
+      {
+        STORAGE_PUBLIC_URL: "https://media.example.com",
+        JWT_SECRET: "test-secret-that-is-at-least-32-characters-long",
+      },
     );
     const result = await service.getManifest("media");
     expect(result.sourceUrl).toBeUndefined();
@@ -32,14 +35,16 @@ describe("playback source selection", () => {
   it.each(["AUDIO", "VIDEO"] as const)(
     "returns 404 for READY %s without playable assets",
     async (type) => {
-      const service = new PlaybackService(handle(type, []), {});
+      const service = new PlaybackService(handle(type, []), {
+        JWT_SECRET: "test-secret-that-is-at-least-32-characters-long",
+      });
       await expect(service.getManifest("media")).rejects.toMatchObject({ status: 404 });
     },
   );
   it("returns 404 for video with an original but no HLS master", async () => {
     const service = new PlaybackService(
       handle("VIDEO", [{ kind: "SOURCE_VIDEO", objectKey: "raw/movie.mp4" }]),
-      {},
+      { JWT_SECRET: "test-secret-that-is-at-least-32-characters-long" },
     );
     await expect(service.getManifest("media")).rejects.toMatchObject({ status: 404 });
   });
@@ -49,7 +54,10 @@ describe("playback source selection", () => {
         { kind: "SOURCE_VIDEO", objectKey: "raw/movie.mp4" },
         { kind: "HLS_PLAYLIST", storageScope: "PUBLIC", objectKey: "hls/media/master.m3u8" },
       ]),
-      { STORAGE_PUBLIC_URL: "https://media.example.com" },
+      {
+        STORAGE_PUBLIC_URL: "https://media.example.com",
+        JWT_SECRET: "test-secret-that-is-at-least-32-characters-long",
+      },
     );
     const result = await service.getManifest("media");
     expect(result.sourceUrl).toBeUndefined();

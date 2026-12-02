@@ -13,11 +13,13 @@ import {
   mediaTable,
   playableAssetExists,
   publicMediaPredicate,
+  recordPlaybackReturn,
   startPlaybackSession,
   updatePlaybackProgressMonotonic,
 } from "@streamflow/database";
 import { and, eq, sql } from "drizzle-orm";
 import { API_CONFIG_TOKEN, DATABASE_HANDLE_TOKEN } from "../constants.js";
+import { recommendationRetentionKey } from "../discovery/discovery-token.js";
 import type { StorageConfig } from "../storage/storage.service.js";
 
 @Injectable()
@@ -26,7 +28,7 @@ export class PlaybackService {
     @Inject(DATABASE_HANDLE_TOKEN)
     private readonly databaseHandle: DatabaseHandle,
     @Inject(API_CONFIG_TOKEN)
-    private readonly config: StorageConfig,
+    private readonly config: StorageConfig & { JWT_SECRET: string },
   ) {}
 
   private buildAssetUrl(objectKey: string): string {
@@ -75,6 +77,41 @@ export class PlaybackService {
         throw new NotFoundException("Playback session not found");
       }
       throw err;
+    }
+  }
+
+  async confirmPlaying(sessionId: string, userId: string): Promise<{ recorded: boolean }> {
+    try {
+      return await this.databaseHandle.client.begin(async (tx) => {
+        const sessions = await tx<{ id: string }[]>`
+          SELECT session.id
+          FROM playback_sessions AS session
+          INNER JOIN media AS media ON media.id = session.media_id
+          INNER JOIN media_assets AS asset ON asset.media_id = media.id
+            AND asset.storage_scope = 'PUBLIC'
+            AND asset.kind = 'HLS_PLAYLIST'
+            AND asset.object_key LIKE '%/master.m3u8'
+            AND asset.processing_run_id IS NOT DISTINCT FROM media.processing_run_id
+          WHERE session.id = ${sessionId}::uuid
+            AND session.user_id = ${userId}::uuid
+            AND media.deleted_at IS NULL
+            AND media.processing_status = 'READY'
+            AND media.moderation_status = 'APPROVED'
+            AND media.publication_status = 'PUBLISHED'
+          LIMIT 1
+          FOR SHARE OF session, media, asset
+        `;
+        if (sessions.length === 0) throw new Error("SESSION_NOT_FOUND");
+        return recordPlaybackReturn(tx, {
+          retentionKey: recommendationRetentionKey(this.config.JWT_SECRET, userId),
+          observedAt: new Date(),
+        });
+      });
+    } catch (error: unknown) {
+      if (error instanceof Error && error.message === "SESSION_NOT_FOUND") {
+        throw new NotFoundException("Playback session not found");
+      }
+      throw error;
     }
   }
 

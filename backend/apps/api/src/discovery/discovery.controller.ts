@@ -146,4 +146,20 @@ export class AdminDiscoveryController {
     }
     return this.discovery.recommendationMetrics();
   }
+
+  @Get("recommendations/retention")
+  @Header("Cache-Control", "no-store")
+  @ApiEndpoint({
+    summary: "Get aggregate D+7 recommendation retention cohorts",
+    response: api.RecommendationRetentionMetricsResponseSchema,
+    query: EmptyQuerySchema,
+  })
+  recommendationRetention(@Query() query: Record<string, unknown>) {
+    if (!EmptyQuerySchema.safeParse(query).success) {
+      throw new BadRequestException(
+        "Recommendation retention metrics do not accept query parameters",
+      );
+    }
+    return this.discovery.recommendationRetentionMetrics();
+  }
 }

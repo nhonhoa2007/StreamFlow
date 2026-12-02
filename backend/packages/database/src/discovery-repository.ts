@@ -4,6 +4,7 @@ import type postgres from "postgres";
 import type { DatabaseHandle } from "./client.js";
 import { playableAssetExists } from "./media-availability.js";
 import { publicMediaPredicate } from "./media-visibility.js";
+import { recordRecommendationExposure } from "./retention-repository.js";
 import { analyticsProjectionStateTable, mediaPlaybackDailyTable, mediaTable } from "./schema.js";
 
 export interface TrendingSnapshot {
@@ -101,6 +102,11 @@ export interface RecordDiscoveryInteractionInput {
   type: "impression" | "selection";
   mediaId?: string;
   experiment?: "control" | "treatment";
+  retentionExposure?: {
+    retentionKey: string;
+    experimentVersion: string;
+    observedAt: Date;
+  };
 }
 
 export async function recordDiscoveryInteraction(
@@ -109,6 +115,9 @@ export async function recordDiscoveryInteraction(
 ): Promise<{ recorded: boolean }> {
   if ((input.type === "selection") !== Boolean(input.mediaId)) {
     throw new Error("INVALID_DISCOVERY_INTERACTION");
+  }
+  if (input.retentionExposure && (input.type !== "impression" || !input.experiment)) {
+    throw new Error("INVALID_DISCOVERY_RETENTION_EXPOSURE");
   }
   return client.begin(async (tx) => {
     if (input.type === "selection") {
@@ -137,6 +146,12 @@ export async function recordDiscoveryInteraction(
       ON CONFLICT DO NOTHING
       RETURNING event_id
     `;
+    if (input.retentionExposure && input.experiment) {
+      await recordRecommendationExposure(tx, {
+        ...input.retentionExposure,
+        experiment: input.experiment,
+      });
+    }
     return { recorded: rows.length > 0 };
   });
 }

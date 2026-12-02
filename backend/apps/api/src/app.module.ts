@@ -8,6 +8,7 @@ import {
   LOCAL_PRIVATE_MEDIA_BUCKET,
   apiRateLimitMaxSchema,
   recommendationsEnabledSchema,
+  recommendationsExperimentVersionSchema,
   recommendationsRolloutPercentSchema,
   trendingEnabledSchema,
   trendingMaxLagSecondsSchema,
@@ -121,6 +122,9 @@ export async function buildApp(
     ),
     RECOMMENDATIONS_ROLLOUT_PERCENT: recommendationsRolloutPercentSchema.parse(
       configInput.RECOMMENDATIONS_ROLLOUT_PERCENT,
+    ),
+    RECOMMENDATIONS_EXPERIMENT_VERSION: recommendationsExperimentVersionSchema.parse(
+      configInput.RECOMMENDATIONS_EXPERIMENT_VERSION,
     ),
     REDIS_URL: configInput.REDIS_URL ?? "redis://127.0.0.1:6379",
     CACHE_TTL_SECONDS: configInput.CACHE_TTL_SECONDS ?? 60,

@@ -24,6 +24,8 @@ export const AdminMediaListResponse = AdminMediaResponse.array();
 // Wire shapes for endpoints that do not have a shared response/query contract.
 export const VersionBody = VersionedMediaInputSchema.omit({ mediaId: true });
 export const StatusOk = z.object({ status: z.literal("ok") });
+export const PlaybackPlayingRequestSchema = z.object({}).strict();
+export const PlaybackPlayingResponseSchema = z.object({ recorded: z.boolean() }).strict();
 export const Deleted = z.object({ status: z.literal("deleted") });
 export const RemovalQueued = z.object({ status: z.literal("removal_queued") });
 export const FavoriteResult = StatusOk.extend({ favorited: z.boolean() });

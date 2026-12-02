@@ -1,8 +1,10 @@
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { DatabaseHandle } from "../src/client.js";
 import {
   createDatabase,
   getRecommendationRetentionMetrics,
+  recordDiscoveryInteraction,
   recordPlaybackReturn,
   recordRecommendationExposure,
   runMigrations,
@@ -210,5 +212,27 @@ describe("recommendation retention repository", () => {
         AND table_name IN ('recommendation_retention_exposures', 'recommendation_retention_daily')
     `;
     expect(foreignKeys[0]?.count).toBe(0);
+  });
+
+  it("rolls back an impression when its retention exposure cannot be recorded", async () => {
+    const eventId = randomUUID();
+    await expect(
+      recordDiscoveryInteraction(handle.client, {
+        eventId,
+        viewId: randomUUID(),
+        source: "trending",
+        type: "impression",
+        experiment: "control",
+        retentionExposure: {
+          retentionKey: "not-a-retention-key",
+          experimentVersion: VERSION,
+          observedAt: time("2026-11-24T00:00:00.000Z"),
+        },
+      }),
+    ).rejects.toThrow("INVALID_RECOMMENDATION_RETENTION_KEY");
+    const events = await handle.client<{ count: number }[]>`
+      SELECT count(*)::integer AS count FROM discovery_events WHERE event_id = ${eventId}::uuid
+    `;
+    expect(events[0]?.count).toBe(0);
   });
 });
