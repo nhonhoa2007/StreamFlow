@@ -99,7 +99,7 @@
 - [x] Run focused frontend tests, then existing frontend unit tests.
 - [x] Update runbook/checklist/evidence to label local synthetic D+7 semantics as validated but real-user retention as unmeasured.
 - [x] Run `pnpm check`, workspace typecheck, focused backend/frontend tests, repository acceptance tests, and `git diff --check`.
-- [ ] Commit `feat: record authenticated playback activity for retention` and push it.
+- [x] Commit `feat: record authenticated playback activity for retention` and push it.
 
 ### Task 4: Whole-change verification and final review
 
@@ -109,5 +109,5 @@
 - [x] Run the complete relevant database, API, contracts, and web test suites plus build/typecheck/lint.
 - [x] Confirm all migration journal entries and generated package exports are included.
 - [x] Request a final code review over the full branch diff; address critical/important findings before completion.
-- [ ] Verify `git status --short --branch` is clean and upstream contains every commit.
-- [ ] Report local semantics, exact commands/results, privacy limits, and that no real-user seven-day baseline was measured.
+- [x] Verify `git status --short --branch` is clean and upstream contains every commit.
+- [x] Report local semantics, exact commands/results, privacy limits, and that no real-user seven-day baseline was measured.
