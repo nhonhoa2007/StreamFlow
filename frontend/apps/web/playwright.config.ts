@@ -22,6 +22,10 @@ export default defineConfig({
     env: {
       STREAMFLOW_DEMO_JWT_SECRET: jwtSecret,
       STREAMFLOW_DEMO_ADMIN_PASSWORD: adminPassword,
+      // Keep browser fixtures isolated from common local Redis/Postgres ports.
+      STREAMFLOW_DEMO_POSTGRES_PORT: "15433",
+      STREAMFLOW_DEMO_REDIS_PORT: "16380",
+      STREAMFLOW_DEMO_STORAGE_PORT: "19001",
       // Parallel synthetic accounts all arrive from loopback. Admission policy
       // is exercised separately by the API and real NGINX integration checks.
       API_RATE_LIMIT_MAX: "10000",

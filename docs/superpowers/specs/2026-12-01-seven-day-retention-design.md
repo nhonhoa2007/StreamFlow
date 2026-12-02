@@ -7,10 +7,10 @@ Date: 2026-12-01
 Add a local, privacy-preserving measurement for recommendation exposure and
 seven-day return. An account is exposed on its first visible authenticated
 recommendation impression in a frozen experiment period. It is counted as
-returned when an authenticated playback progress write with a positive
-position arrives on the exact UTC calendar date seven days after that exposure.
-The metric measures broad user return: the playback may come from any StreamFlow
-surface, not only the recommendation rail.
+returned when the browser confirms authenticated actual playback on the exact
+UTC calendar date seven days after that exposure. The metric measures broad
+user return: playback may come from any StreamFlow surface, not only the
+recommendation rail.
 
 ## Goals
 
@@ -19,7 +19,7 @@ surface, not only the recommendation rail.
 - Keep raw account IDs, email addresses, media IDs, session IDs, and IP addresses
   out of the retention projection.
 - Count each account at most once per experiment period and count each mature
-  exposure at most once, even with repeated progress writes or retries.
+  exposure at most once, even with repeated playback callbacks or retries.
 - Use server-observed time and UTC calendar boundaries; do not accept client
   timestamps or query dimensions that let callers choose a cohort or window.
 - Verify exact D+7 boundaries, immature cohorts, replay/concurrency behavior,
@@ -139,7 +139,7 @@ Use the existing isolated PostgreSQL test helper and migration journal-copy
 pattern. Insert synthetic rows with explicit UTC timestamps and call repository
 settlement with an injected `now`; no test waits seven days. Cover exact D+7
 inclusion, D+6 and D+8 exclusion, future exposure exclusion, immature cohorts,
-duplicate impressions, repeated progress writes, concurrent returns, separate
+duplicate impressions, repeated playing callbacks, concurrent returns, separate
 control/treatment counts, account ownership, 401/403/200 role behavior, aggregate
 privacy, and migration upgrade without historical backfill. Update the release
 runbook and experiment evidence to state that local results validate semantics

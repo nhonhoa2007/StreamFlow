@@ -16,6 +16,7 @@ import { useAuth } from "./auth-context";
 import { type DiscoveryAttribution, clearDiscoverySelection } from "./discovery-attribution";
 import { DiscoveryPlaybackTracker } from "./discovery-playback";
 import { startPlayback } from "./media-api";
+import { PlaybackActivityTracker } from "./playback-activity";
 import {
   type PlaybackAction,
   type PlaybackState,
@@ -49,6 +50,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   const flushRef = useRef<(() => void) | null>(null);
   const requestId = useRef(0);
   const discoveryPlayback = useRef(new DiscoveryPlaybackTracker());
+  const playbackActivity = useRef(new PlaybackActivityTracker());
 
   const play = useCallback(
     async (item: MediaItem, positionMs?: number, attribution?: DiscoveryAttribution) => {
@@ -56,6 +58,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       const request = ++requestId.current;
       clearDiscoverySelection();
       discoveryPlayback.current.begin(request, item.id, accessToken, attribution);
+      playbackActivity.current.begin(request, accessToken, null);
       dispatch({
         type: "PLAY",
         item,
@@ -68,6 +71,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         const result = await startPlayback(accessToken, item.id);
         if (request !== requestId.current) return;
         if (result.data) {
+          playbackActivity.current.setSession(request, result.data.sessionId);
           dispatch({
             type: "SESSION",
             mediaId: item.id,
@@ -75,6 +79,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
             positionMs: positionMs ?? result.data.positionMs,
           });
         } else {
+          playbackActivity.current.setSession(request, null);
           dispatch({ type: "SESSION_UNAVAILABLE", mediaId: item.id });
           setNotice("Playback is available. Your progress could not be synced.");
         }
@@ -90,6 +95,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     flushRef.current?.();
     requestId.current++;
     discoveryPlayback.current.clear();
+    playbackActivity.current.clear();
     dispatch({ type: "CLOSE" });
   };
   const playNext = () => {
@@ -111,6 +117,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         flushRef,
         play,
         reportPlaying: (mediaId, requestId, sessionId) => {
+          void playbackActivity.current.playing(requestId, sessionId);
           void discoveryPlayback.current.playing(requestId, mediaId, sessionId);
         },
         resume: play,

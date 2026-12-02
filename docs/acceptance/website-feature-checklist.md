@@ -35,6 +35,7 @@ suite and separate recommendation telemetry checks.
 - [x] Favorite and unfavorite media is reflected in Library.
 - [x] Continue watching resumes from the saved position.
 - [x] A visible discovery rail records one impression; selection and actual playback are separate. Pause/resume and repeated callbacks do not duplicate playback attribution.
+- [x] Actual authenticated playback sends one empty-body confirmation for the active playback session from the player's `onPlaying` event. Guest/sessionless playback and stale request/session callbacks are ignored; pausing and replaying does not send a duplicate. Focused frontend tracker and transport tests cover this behavior.
 - [x] For you uses only the current account's bounded favorites/history. Cold accounts and control accounts retain a usable trending/recent rail; logout/account changes remove the previous account's recommendations. Fixture browser cases cover UI edge states; the opt-in real-stack case verifies distinct favorite/history-based feeds for two synthetic accounts, account replacement, real HLS attribution, removed-title exclusion and no-match fallback. Only classification labels for the test-owned uploads are controlled directly in the demo database.
 - [x] History lists the user's public, ready media ordered by latest playback update. API cases exclude six unavailable lifecycle states independently of legacy status; real browser cases verify recency and prevent obsolete account responses from replacing the current account's history.
 - [x] User can create, rename, open, add, remove and reorder playlists.
@@ -51,6 +52,7 @@ suite and separate recommendation telemetry checks.
 - [x] A regular user cannot access the review queue or approve a submission through the API.
 - [x] Discovery metrics require ADMIN and report aggregate impressions, selections and playback starts for the seven UTC dates, without account/session identifiers.
 - [x] Recommendation pilot metrics separate control/treatment requests, fallback rates and real playback conversions; the authenticated recommendation route has HTTP latency metrics.
+- [x] Local retention projection tests use synthetic UTC timestamps to validate exact D+7 cohort semantics and aggregate-only results. They do not measure real-user retention.
 
 ## Creator uploads
 
@@ -74,4 +76,4 @@ suite and separate recommendation telemetry checks.
 
 The default browser run skips the two live-provider cases and the enabled-pilot personalization case. A separate opt-in run passed all three plus the existing fallback telemetry case; see [Experiment 020](../experiments/020-website-acceptance-and-history.md). Live-provider evidence covers one title at the time of the run, not provider uptime or every episode mapping.
 
-Deferred until after MVP: social/chat, payment/subscription, live streaming, DRM, native mobile, multi-region and offline/PWA. Creator notifications and session-start statistics have local acceptance. Label-based recommendations are available as an opt-in pilot; real-user comparison and seven-day retention remain unmeasured. [Hosted CI run 46254226320](https://github.com/nhonhoa2007/StreamFlow/actions/runs/46254226320) passed for `6b87e96` with zero annotations. That run predates the Experiment 020 follow-up; its local verification is recorded separately above. Target-environment acceptance remains separate from the checked local entries above.
+Deferred until after MVP: social/chat, payment/subscription, live streaming, DRM, native mobile, multi-region and offline/PWA. Creator notifications and session-start statistics have local acceptance. Label-based recommendations are available as an opt-in pilot; local synthetic D+7 semantics are validated, while real-user comparison and a seven-day retention baseline remain unmeasured. [Hosted CI run 46254226320](https://github.com/nhonhoa2007/StreamFlow/actions/runs/46254226320) passed for `6b87e96` with zero annotations. That run predates the Experiment 020 follow-up; its local verification is recorded separately above. Target-environment acceptance remains separate from the checked local entries above. See [Experiment 022](../experiments/022-seven-day-retention-local.md) for the retention evidence and limits.

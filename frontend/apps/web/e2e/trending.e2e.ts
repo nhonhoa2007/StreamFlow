@@ -82,6 +82,7 @@ async function fixtureRail(
     failFeed = false,
     failEvents = false,
     failConfirmation = false,
+    failPlaybackActivity = false,
     blockPlayback = false,
     manifestGate,
   }: {
@@ -91,12 +92,14 @@ async function fixtureRail(
     failFeed?: boolean;
     failEvents?: boolean;
     failConfirmation?: boolean;
+    failPlaybackActivity?: boolean;
     blockPlayback?: boolean;
     manifestGate?: Promise<void>;
   } = {},
 ) {
   const interactions: DiscoveryInteraction[] = [];
   const confirmations: { payload: ConfirmDiscoveryPlayback; authorization?: string }[] = [];
+  const playbackActivities: { url: string; body: string | null; authorization?: string }[] = [];
   const starts: string[] = [];
   const manifests: string[] = [];
   const recommendationRequests: string[] = [];
@@ -180,6 +183,15 @@ async function fixtureRail(
     });
     return failConfirmation ? route.abort("failed") : json(route, { recorded: true });
   });
+  await page.route("**/v1/playback/sessions/*/playing", (route) => {
+    if (route.request().method() === "OPTIONS") return json(route, null);
+    playbackActivities.push({
+      url: route.request().url(),
+      body: route.request().postData(),
+      authorization: route.request().headers().authorization,
+    });
+    return failPlaybackActivity ? route.abort("failed") : json(route, { recorded: true });
+  });
   await page.route("**/v1/playback/sessions/*/progress", (route) => {
     if (route.request().method() === "OPTIONS") return json(route, null);
     const payload = route.request().postDataJSON();
@@ -214,7 +226,14 @@ async function fixtureRail(
       body: toneWav(),
     }),
   );
-  return { interactions, confirmations, starts, manifests, recommendationRequests };
+  return {
+    interactions,
+    confirmations,
+    playbackActivities,
+    starts,
+    manifests,
+    recommendationRequests,
+  };
 }
 
 async function settleFrames(page: Page) {
@@ -560,6 +579,7 @@ test("a guest can select and actually play without creating an account playback 
     .toBe(1);
   expect(state.starts).toHaveLength(0);
   expect(state.confirmations).toHaveLength(0);
+  expect(state.playbackActivities).toHaveLength(0);
 });
 
 test("an account playback is confirmed only after native playing and once through pause/resume", async ({
@@ -588,14 +608,21 @@ test("an account playback is confirmed only after native playing and once throug
     releaseManifest();
   }
   await expect.poll(() => state.confirmations.length).toBe(1);
+  await expect.poll(() => state.playbackActivities.length).toBe(1);
   expect(state.confirmations[0].authorization).toBe(`Bearer ${accountToken}`);
   expect(state.confirmations[0].payload.token).toBe(discoveryFeed().trackingToken);
+  expect(state.playbackActivities[0]).toEqual({
+    url: `${api}/v1/playback/sessions/${state.starts[0]}/playing`,
+    body: null,
+    authorization: `Bearer ${accountToken}`,
+  });
   await expect.poll(() => page.evaluate(() => window.__discoveryPlaying)).toBeGreaterThan(0);
   await video.evaluate((element: HTMLVideoElement) => element.pause());
   await video.evaluate((element: HTMLVideoElement) => element.play());
   await expect.poll(() => page.evaluate(() => window.__discoveryPlaying)).toBeGreaterThan(1);
   await settleFrames(page);
   expect(state.confirmations).toHaveLength(1);
+  expect(state.playbackActivities).toHaveLength(1);
 });
 
 test("blocked autoplay never produces a discovery playback confirmation", async ({
@@ -616,6 +643,7 @@ test("blocked autoplay never produces a discovery playback confirmation", async 
   await settleFrames(page);
   expect(state.starts).toHaveLength(1);
   expect(state.confirmations).toHaveLength(0);
+  expect(state.playbackActivities).toHaveLength(0);
   expect(await page.evaluate(() => window.__discoveryPlaying)).toBe(0);
 });
 
@@ -659,11 +687,13 @@ for (const authenticated of [false, true]) {
       await previousVideo.evaluate((element) => element.dispatchEvent(new Event("playing")));
       await settleFrames(page);
       expect(state.confirmations).toHaveLength(authenticated ? 1 : 0);
+      expect(state.playbackActivities).toHaveLength(authenticated ? 1 : 0);
     } finally {
       releaseManifest();
     }
     await expect.poll(() => page.evaluate(() => window.__discoveryPlaying)).toBe(2);
     await expect.poll(() => state.confirmations.length).toBe(authenticated ? 2 : 0);
+    await expect.poll(() => state.playbackActivities.length).toBe(authenticated ? 2 : 0);
     await expect
       .poll(() =>
         page
@@ -684,12 +714,14 @@ test("interaction and confirmation delivery failures never block native playback
     authenticated: true,
     failEvents: true,
     failConfirmation: true,
+    failPlaybackActivity: true,
     feed: discoveryFeed({ items: [item] }),
   });
   await page.goto("/");
   await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
   const video = await playRailItem(page, item);
   await expect.poll(() => state.confirmations.length).toBe(1);
+  await expect.poll(() => state.playbackActivities.length).toBe(1);
   await expect
     .poll(() => video.evaluate((element: HTMLVideoElement) => element.currentTime))
     .toBeGreaterThan(0.2);

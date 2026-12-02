@@ -24,10 +24,13 @@ trap 'exit 143' TERM
 
 export NODE_ENV=development
 export HOST=127.0.0.1 PORT=13000
-export DATABASE_URL=postgres://streamflow:streamflow-demo@127.0.0.1:15432/streamflow_demo
-export REDIS_URL=redis://127.0.0.1:16379
+export STREAMFLOW_DEMO_POSTGRES_PORT=${STREAMFLOW_DEMO_POSTGRES_PORT:-15432}
+export STREAMFLOW_DEMO_REDIS_PORT=${STREAMFLOW_DEMO_REDIS_PORT:-16379}
+export STREAMFLOW_DEMO_STORAGE_PORT=${STREAMFLOW_DEMO_STORAGE_PORT:-19000}
+export DATABASE_URL=postgres://streamflow:streamflow-demo@127.0.0.1:${STREAMFLOW_DEMO_POSTGRES_PORT}/streamflow_demo
+export REDIS_URL=redis://127.0.0.1:${STREAMFLOW_DEMO_REDIS_PORT}
 export MEDIA_TASK_QUEUE_NAME=streamflow-demo
-export STORAGE_PROVIDER=minio STORAGE_ENDPOINT=http://127.0.0.1:19000
+export STORAGE_PROVIDER=minio STORAGE_ENDPOINT=http://127.0.0.1:${STREAMFLOW_DEMO_STORAGE_PORT}
 export STORAGE_BUCKET_NAME=streamflow-demo STORAGE_PRIVATE_BUCKET_NAME=streamflow-demo-private
 export STORAGE_ACCESS_KEY_ID=streamflow-demo
 export STORAGE_SECRET_ACCESS_KEY=streamflow-demo-local

@@ -5,13 +5,15 @@ import { setTimeout as delay } from "node:timers/promises";
 import { hashPassword } from "../backend/apps/api/dist/auth/crypto.util.js";
 import { createDatabase } from "../backend/packages/database/dist/src/index.js";
 
-const apiOrigin = "http://127.0.0.1:13000";
-const storageOrigin = "http://127.0.0.1:19000";
+const apiOrigin = `http://${process.env.HOST ?? "127.0.0.1"}:${process.env.PORT ?? "13000"}`;
+const storageOrigin = process.env.STORAGE_ENDPOINT;
+const databasePort = process.env.STREAMFLOW_DEMO_POSTGRES_PORT ?? "15432";
 const databaseUrl = process.env.DATABASE_URL;
 const fixtures = process.argv[2];
 if (
   !fixtures ||
-  databaseUrl !== "postgres://streamflow:streamflow-demo@127.0.0.1:15432/streamflow_demo" ||
+  databaseUrl !==
+    `postgres://streamflow:streamflow-demo@127.0.0.1:${databasePort}/streamflow_demo` ||
   process.env.STORAGE_ENDPOINT !== storageOrigin ||
   process.env.STORAGE_BUCKET_NAME !== "streamflow-demo" ||
   process.env.STORAGE_PRIVATE_BUCKET_NAME !== "streamflow-demo-private"
