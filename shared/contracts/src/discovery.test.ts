@@ -233,4 +233,35 @@ describe("recommendation contracts", () => {
       }).success,
     ).toBe(false);
   });
+
+  it.each([
+    ["2026-12-01T00:00:00.000Z", "2026-12-02T00:00:00.000Z"],
+    ["2026-11-02T01:00:00.000Z", "2026-12-02T01:00:00.000Z"],
+  ])("rejects retention windows outside thirty UTC calendar dates", (windowStart, windowEnd) => {
+    expect(
+      RecommendationRetentionMetricsResponseSchema.safeParse({
+        asOf: "2026-12-01T12:00:00.000Z",
+        windowStart,
+        windowEnd,
+        experimentVersion: "local-v1",
+        cohorts: [],
+      }).success,
+    ).toBe(false);
+  });
+
+  it.each([
+    { windowStart: "2026-11-02T00:00:00+00:00", windowEnd: "2026-12-02T00:00:00.000Z" },
+    { windowStart: "2026-11-02T00:00:00.000000Z", windowEnd: "2026-12-02T00:00:00.000Z" },
+    { windowStart: "2026-02-30T00:00:00.000Z", windowEnd: "2026-03-32T00:00:00.000Z" },
+    { windowStart: "2026-12-02T00:00:00.000Z", windowEnd: "2026-11-02T00:00:00.000Z" },
+  ])("rejects malformed or noncanonical retention window timestamps", (window) => {
+    expect(
+      RecommendationRetentionMetricsResponseSchema.safeParse({
+        asOf: "2026-12-01T12:00:00.000Z",
+        ...window,
+        experimentVersion: "local-v1",
+        cohorts: [],
+      }).success,
+    ).toBe(false);
+  });
 });

@@ -195,9 +195,9 @@ const RecommendationExperimentVersionSchema = z
 
 export const RecommendationRetentionMetricsResponseSchema = z
   .object({
-    asOf: z.string().datetime(),
-    windowStart: z.string().datetime(),
-    windowEnd: z.string().datetime(),
+    asOf: z.string().datetime({ precision: 3 }),
+    windowStart: z.string().datetime({ precision: 3 }),
+    windowEnd: z.string().datetime({ precision: 3 }),
     experimentVersion: RecommendationExperimentVersionSchema,
     cohorts: z.array(
       z
@@ -243,7 +243,17 @@ export const RecommendationRetentionMetricsResponseSchema = z
         }),
     ),
   })
-  .strict();
+  .strict()
+  .superRefine((metrics, context) => {
+    const start = Date.parse(metrics.windowStart);
+    if (Date.parse(metrics.windowEnd) - start !== 30 * 86_400_000 || start % 86_400_000 !== 0) {
+      context.addIssue({
+        code: "custom",
+        path: ["windowStart"],
+        message: "Retention covers thirty UTC calendar dates",
+      });
+    }
+  });
 export type RecommendationRetentionMetricsResponse = z.infer<
   typeof RecommendationRetentionMetricsResponseSchema
 >;
