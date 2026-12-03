@@ -103,6 +103,11 @@ capability expiry and the final sweep. That sweep was not awaited. No CDN is
 configured, so no CDN purge is claimed. This deletion targeted only the newly
 generated fixture in the restore project.
 
+**Follow-up, 2026-12-03:** the final private-object sweep was subsequently
+verified, with no fixture objects or asset rows remaining and publication state
+`REMOVED`. See [Experiment 025](025-private-object-cleanup.md); the observations
+and scope limits of this original record remain historical.
+
 The temporary restore containers/network were removed without `-v`; all five
 restore volumes and the backups remain. The main staging stays running. The
 **7.17 s** measurement covers database restore only: no complete-service RTO or

@@ -8,6 +8,8 @@ network, credentials and application containers are separate from
 The first deployment and its smoke/recovery results on 2026-12-03 are recorded
 in [Experiment 024](../experiments/024-isolated-local-staging-acceptance.md),
 including the application revision, image IDs and remaining scope limits.
+[Experiment 025](../experiments/025-private-object-cleanup.md) subsequently
+closed the final private-object sweep for the isolated restore fixture.
 
 | Surface | URL |
 | --- | --- |

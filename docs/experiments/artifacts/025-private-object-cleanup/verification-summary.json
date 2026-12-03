@@ -1,0 +1,160 @@
+{
+  "version": 1,
+  "scope": "Existing removed synthetic fixture only in isolated restore project",
+  "date": "2026-12-03",
+  "applicationRelease": "c9b36ebdc71f0d07bd2a4c0924dd4eaf4cf2133f",
+  "target": {
+    "dockerContext": "default",
+    "composeProject": "streamflow-staging-restore",
+    "composeFile": "infra/compose/compose.staging.yaml",
+    "startedServices": ["postgres", "redis", "minio", "media-worker"]
+  },
+  "verification": {
+    "scope": "Existing removed synthetic fixture only in isolated restore project",
+    "startedAt": "2026-12-03T12:09:10.650216+00:00",
+    "finishedAt": "2026-12-03T12:12:03.019347+00:00",
+    "uploadCapabilityExpiredAt": "2026-12-03T10:55:34.111+00:00",
+    "before": {
+      "publicationStatus": "REMOVING",
+      "originalObjects": 1,
+      "processedObjects": 11,
+      "publishedObjects": 0,
+      "assetRows": 23
+    },
+    "firstSweep": {
+      "at": "2026-12-03T12:10:18.418357+00:00",
+      "reconcile": true,
+      "scheduledFinalSweepAt": "2026-12-03T12:11:17.15969+00:00"
+    },
+    "after": {
+      "at": "2026-12-03T12:11:19.275445+00:00",
+      "publicationStatus": "REMOVED",
+      "originalObjects": 0,
+      "processedObjects": 0,
+      "publishedObjects": 0,
+      "assetRows": 0,
+      "liveUploadCapabilities": 0,
+      "deleteTaskStatus": "DONE",
+      "deleteTaskReconcile": true,
+      "cacheInvalidationStatus": "DONE"
+    },
+    "authenticatedHeads": {
+      "passed": 46,
+      "missingTargetAssets": 23,
+      "preservedOtherObjects": 23
+    },
+    "isolation": {
+      "unchangedMainStagingContainers": 14,
+      "unchangedLoadContainers": 15,
+      "changedContainers": 0,
+      "mainApisReady": 2,
+      "remainingRestoreContainers": 0,
+      "retainedRestoreVolumes": [
+        "streamflow-staging-restore_kafka",
+        "streamflow-staging-restore_minio",
+        "streamflow-staging-restore_postgres",
+        "streamflow-staging-restore_prometheus",
+        "streamflow-staging-restore_redis"
+      ]
+    },
+    "applicationImageId": "sha256:0a453a13d4bac952d615b7e672f19814b7bea40b6c43d632d4d4f5f2f2c9c66f",
+    "success": true
+  },
+  "methods": [
+    "Resumed the deployed media worker against the retained restore volumes without rebuilding images or rerunning migrations.",
+    "Left upload expiry, task availability, deletion payloads and reconciliation delay unchanged; observed both worker sweeps.",
+    "Listed both buckets with authenticated mc and checked every saved fixture asset key plus all unrelated remaining objects with authenticated ObjectStore.head.",
+    "Compared unrelated object keys, ETags, sizes and last-modified timestamps before and after; HEAD checks also matched ETags and sizes.",
+    "Compared IDs, image IDs, start times and states for all 29 main-staging/load-project containers before and after.",
+    "Stopped only the restore Compose project without removing volumes; verified both main staging APIs remained ready."
+  ],
+  "limits": [
+    "Generated fixture in the isolated local restore project only.",
+    "No CDN is configured; no CDN purge acceptance is claimed.",
+    "This follow-up does not verify remote/public deployment, capacity, binary rollback, scheduled/off-site backups, full-service RPO/RTO, or a real-user pilot/D+7 effect.",
+    "Original Experiment 024 results and its three API-smoke skips remain unchanged."
+  ],
+  "rawEvidenceLocation": "~/.local/share/streamflow-staging/evidence/private-cleanup-20261203 (outside Git)",
+  "rawArtifactFingerprints": [
+    {
+      "path": "authenticated-object-heads.json",
+      "bytes": 16268,
+      "sha256": "7206551a659bd5e103d2205f894d1bc06c8dab9f577704b1c61a2dea1d9811a8"
+    },
+    {
+      "path": "database-after.json",
+      "bytes": 1703,
+      "sha256": "be38bbbfe4287eae89ee965a82fb01b0e410d42356147f18a680d1adf023e21a"
+    },
+    {
+      "path": "database-before.json",
+      "bytes": 7041,
+      "sha256": "22aa9db1561fbb56d94274341a4e12b66c44efe08fb14c5642e48044c593f772"
+    },
+    {
+      "path": "dependencies-start.log",
+      "bytes": 1121,
+      "sha256": "b50f5d40e93e6ba491f44ac4cd525dd93ffdbeece5fb3d302a06183116b72ad2"
+    },
+    {
+      "path": "first-sweep.json",
+      "bytes": 1399,
+      "sha256": "d388da31f35dec24476e357b03a9dab44ea0688b30db110e5bd9748e20208ccb"
+    },
+    {
+      "path": "main-staging-readiness.json",
+      "bytes": 349,
+      "sha256": "69442d58bc3572f097ffc622762050c4b5092385182845b96430f9c4d6d23771"
+    },
+    {
+      "path": "objects-after.json",
+      "bytes": 9534,
+      "sha256": "d0cc010d65cec01e4455f350e25767949a3366d2447d7e32b9cb6bb35f29f266"
+    },
+    {
+      "path": "objects-before.json",
+      "bytes": 14733,
+      "sha256": "6e1ef04c9b5d24bf5f6cf478a8ee5dcba6252139eb9faeec9523fbbe2b1b0263"
+    },
+    {
+      "path": "objects-first-sweep.json",
+      "bytes": 9534,
+      "sha256": "d0cc010d65cec01e4455f350e25767949a3366d2447d7e32b9cb6bb35f29f266"
+    },
+    {
+      "path": "preserved-containers-after.json",
+      "bytes": 9172,
+      "sha256": "2f110e8d9f2300c987bffc682702cfc97a8bb94f90e42e46f14c3e953aa28044"
+    },
+    {
+      "path": "preserved-containers-before.json",
+      "bytes": 9172,
+      "sha256": "8b8f72caf0634e3e5cf9a3f0e8d6e2b98b92e6f476531387403a228c776680c1"
+    },
+    {
+      "path": "restore-runtime.json",
+      "bytes": 907,
+      "sha256": "6083ded15c1a1a2bd414010cd1e0b92b8d24385a909e134daf971a8363e538e0"
+    },
+    {
+      "path": "restore-shutdown.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "task-observations.json",
+      "bytes": 46759,
+      "sha256": "0873e75a6a172ad1366f7bf65406724e3fcc16e16f653aabd39f691176bb64f7"
+    },
+    {
+      "path": "verification.json",
+      "bytes": 1573,
+      "sha256": "e8e40e78a97a8bc22e7c28cf0085cfc107d62a41c6073f0171e90f96d3fdb03a"
+    },
+    {
+      "path": "worker-start.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ]
+}
