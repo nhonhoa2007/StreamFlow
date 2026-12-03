@@ -1,0 +1,937 @@
+{
+  "version": 1,
+  "scope": "Binary artifact rollback and return to the initial release on isolated loopback staging; generated media and synthetic accounts",
+  "target": {
+    "dockerContext": "default",
+    "composeProject": "streamflow-staging",
+    "gateway": "https://127.0.0.1:18443",
+    "mediaOrigin": "https://127.0.0.1:19443",
+    "consumerGroup": "streamflow-staging-analytics"
+  },
+  "beforeAt": "2026-12-03T12:32:48.99835+00:00",
+  "finishedAt": "2026-12-03T12:38:19.007107+00:00",
+  "images": {
+    "currentApp": "sha256:0a453a13d4bac952d615b7e672f19814b7bea40b6c43d632d4d4f5f2f2c9c66f",
+    "currentWeb": "sha256:380230f5494a92884b78a201e2bc66a8857c77b66538e56002a17e75d468290d",
+    "rollbackApp": "sha256:1f2f3c545e5e2e762604de557c656f766cc7f9761b832dee36007591e8472046",
+    "rollbackWeb": "sha256:91d36ecffe3046518bbf6fdbf31e7134cb54414786c453675370e641c657871d"
+  },
+  "compatibility": {
+    "currentRevision": "c9b36ebdc71f0d07bd2a4c0924dd4eaf4cf2133f",
+    "rollbackRevision": "495501ff05777a5585f2dbd6f3f0446faf9e87bf",
+    "sourceTreesIdentical": {
+      "backend": "87ce134c892f99e9fb5ddcf76cc2160a719c1c6d",
+      "shared": "effd2cd214971e23582001d28bfcca020aed31c8",
+      "webSrc": "f6c3aa225609ffa58adb551b01c4ad7ad47e6eac"
+    },
+    "compiledJavaScriptComparisons": {
+      "directories": 9,
+      "filesPerImage": 189,
+      "allMatching": true,
+      "method": "SHA-256 over sorted relative JS paths, null separators and exact bytes for API, worker, relay, consumer, database, config, cache, storage and shared contracts; read from both immutable images before cutover."
+    },
+    "webEmbeddedOriginInBothImages": "https://127.0.0.1:18443",
+    "olderWebPristineBuildProvenanceEstablished": false,
+    "olderHostedCi": {
+      "runId": 47080861242,
+      "conclusion": "failure",
+      "failedStep": "Verify isolated MinIO storage and media task recovery",
+      "observedFailure": "ECONNREFUSED 127.0.0.1:19000",
+      "laterCiOnlyEndpointCorrection": "28b5b8a"
+    },
+    "preflightCorrection": "Initial verifier used a nonexistent recommendations enabled field. Corrected to experiment=off and fallbackReason=disabled before cutover; corrected preflight passed all six checks. No application source changed."
+  },
+  "databaseBackup": {
+    "at": "2026-12-03T12:32:54.589617+00:00",
+    "bytes": 97735,
+    "sha256": "9ef48449d5af681c859393e8a1c74b2e8b92665ef39db6a352cabad49debe317",
+    "scope": "pre-drill backup only; no restore performed"
+  },
+  "configuration": {
+    "at": "2026-12-03T12:32:48.553998+00:00",
+    "servicesWithImageReferenceChanges": [
+      "analytics-consumer",
+      "api-1",
+      "api-2",
+      "event-relay",
+      "media-worker",
+      "migrate",
+      "web"
+    ],
+    "allOtherRenderedServicePropertiesIdentical": true,
+    "originalStagingEnvUnchanged": true
+  },
+  "baseline": {
+    "migrationJournalEntries": 16,
+    "collectionMarkers": [
+      {
+        "projection_name": "trending",
+        "collection_started_at": "2026-12-03T10:30:32.648549+00:00"
+      },
+      {
+        "projection_name": "creator_analytics",
+        "collection_started_at": "2026-12-03T10:30:32.648549+00:00"
+      }
+    ],
+    "outbox": {
+      "pending": 0,
+      "published": 26,
+      "processing": 0
+    },
+    "counters": {
+      "processed": 26,
+      "creatorStarts": 10,
+      "trendingStarts": 10,
+      "creatorProcessed": 10,
+      "trendingProcessed": 10
+    },
+    "kafkaPartitions": [
+      {
+        "topic": "media-playback-events",
+        "partition": 0,
+        "offset": 13,
+        "end": 13,
+        "lag": 0
+      },
+      {
+        "topic": "media-playback-events",
+        "partition": 1,
+        "offset": 13,
+        "end": 13,
+        "lag": 0
+      },
+      {
+        "topic": "media-playback-events",
+        "partition": 2,
+        "offset": null,
+        "end": 0,
+        "lag": null
+      }
+    ],
+    "publicObjects": 22,
+    "privateObjects": 24
+  },
+  "phases": {
+    "rollback": {
+      "cutover": [
+        {
+          "step": "new relay generation stopped before replacement",
+          "at": "2026-12-03T12:33:49.619128+00:00",
+          "confirmedAt": "2026-12-03T12:33:49.892908+00:00"
+        },
+        {
+          "step": "analytics-consumer",
+          "at": "2026-12-03T12:33:51.710238+00:00",
+          "imageId": "sha256:1f2f3c545e5e2e762604de557c656f766cc7f9761b832dee36007591e8472046",
+          "containerId": "f52d24611bec9e11f616a26394943a9f1525347b4aba1c8180d199a3d278ad8d"
+        },
+        {
+          "step": "media-worker",
+          "at": "2026-12-03T12:33:52.789898+00:00",
+          "imageId": "sha256:1f2f3c545e5e2e762604de557c656f766cc7f9761b832dee36007591e8472046",
+          "containerId": "75103a48abd43ccbe2fd2a597fb8e4e2b8a39d3acf684ae03cce80a8a5ab504f"
+        },
+        {
+          "step": "api-1",
+          "at": "2026-12-03T12:33:59.113408+00:00",
+          "imageId": "sha256:1f2f3c545e5e2e762604de557c656f766cc7f9761b832dee36007591e8472046",
+          "containerId": "3c5dc79148715aabee75597bbf17554b2375a67d9ae56b249f6600f89e3ede4b"
+        },
+        {
+          "step": "api-2",
+          "at": "2026-12-03T12:34:05.593076+00:00",
+          "imageId": "sha256:1f2f3c545e5e2e762604de557c656f766cc7f9761b832dee36007591e8472046",
+          "containerId": "ca5f496357b9403cf1f034643c5d45ba6a5644e71988f636d74076971fa4779f"
+        },
+        {
+          "step": "event-relay",
+          "at": "2026-12-03T12:34:06.730052+00:00",
+          "imageId": "sha256:1f2f3c545e5e2e762604de557c656f766cc7f9761b832dee36007591e8472046",
+          "containerId": "d7a02798cae4f51b355ca511809fca5bdb96c58f7200dad6fe082d0d07b21ba9"
+        },
+        {
+          "step": "web",
+          "at": "2026-12-03T12:34:14.577649+00:00",
+          "imageId": "sha256:91d36ecffe3046518bbf6fdbf31e7134cb54414786c453675370e641c657871d",
+          "containerId": "ed03ee549e2b86e8d2e63cb90c2cc5f388013dc192a77eb99d5e2f74d2ab7873"
+        }
+      ],
+      "availability": {
+        "finishedAt": "2026-12-03T12:34:14.577870+00:00",
+        "seconds": 24.96,
+        "requests": 49,
+        "failures": 0,
+        "p95Ms": 22.08,
+        "rawReportedP95Ms": 15.05,
+        "p95Method": "nearest-rank: ceil(0.95 * sample count)"
+      },
+      "existingFixtureChecks": {
+        "at": "2026-12-03T12:34:22.684Z",
+        "scope": "Existing main-staging fixture after artifact cutover; real API and HLS, no new playback start generated by this verifier",
+        "passed": 6,
+        "failed": 0,
+        "checks": [
+          {
+            "name": "Both API upstreams ready and deployed web available",
+            "status": "pass"
+          },
+          {
+            "name": "Existing owner private preview and account/guest boundaries",
+            "status": "pass"
+          },
+          {
+            "name": "Existing public detail and complete HLS graph",
+            "status": "pass"
+          },
+          {
+            "name": "Existing favorite and saved history remain account-owned",
+            "status": "pass"
+          },
+          {
+            "name": "Existing creator notifications remain owned",
+            "status": "pass"
+          },
+          {
+            "name": "Recommendation pilot disabled and retention admin boundary preserved",
+            "status": "pass"
+          }
+        ],
+        "observedUpstreamCount": 3
+      },
+      "apiSmoke": {
+        "startedAt": "2026-12-03T12:34:22.744Z",
+        "finishedAt": "2026-12-03T12:34:55.992Z",
+        "counts": {
+          "pass": 17,
+          "fail": 0,
+          "skip": 3
+        },
+        "creatorAnalytics": {
+          "expectedStarts": 3,
+          "playbackStarts7d": 3,
+          "playbackStarts30d": 3,
+          "collectionStartedAt": "2026-12-03T10:30:32.648Z",
+          "completeSevenDayWindow": false,
+          "completeThirtyDayWindow": false
+        }
+      },
+      "browserSmoke": {
+        "browser": "Chromium",
+        "playwrightVersion": "Version 1.65.0",
+        "stats": {
+          "startTime": "2026-12-03T12:34:57.104Z",
+          "duration": 9648.794,
+          "expected": 2,
+          "skipped": 0,
+          "unexpected": 0,
+          "flaky": 0
+        }
+      },
+      "pipeline": {
+        "outbox": {
+          "pending": 0,
+          "published": 39,
+          "processing": 0
+        },
+        "counters": {
+          "processed": 39,
+          "creatorStarts": 15,
+          "trendingStarts": 15,
+          "creatorProcessed": 15,
+          "trendingProcessed": 15
+        },
+        "kafkaPartitions": [
+          {
+            "topic": "media-playback-events",
+            "partition": 0,
+            "offset": 13,
+            "end": 13,
+            "lag": 0
+          },
+          {
+            "topic": "media-playback-events",
+            "partition": 1,
+            "offset": 13,
+            "end": 13,
+            "lag": 0
+          },
+          {
+            "topic": "media-playback-events",
+            "partition": 2,
+            "offset": 13,
+            "end": 13,
+            "lag": 0
+          }
+        ]
+      },
+      "preservation": {
+        "favorites": {
+          "before": 2,
+          "after": 3,
+          "preserved": 2
+        },
+        "playlists": {
+          "before": 0,
+          "after": 0,
+          "preserved": 0
+        },
+        "kkphim_library": {
+          "before": 0,
+          "after": 0,
+          "preserved": 0
+        },
+        "playlist_items": {
+          "before": 0,
+          "after": 0,
+          "preserved": 0
+        },
+        "processed_events": {
+          "before": 26,
+          "after": 39,
+          "preserved": 26
+        },
+        "creator_notifications": {
+          "before": 6,
+          "after": 9,
+          "preserved": 6
+        },
+        "trending_processed_events": {
+          "before": 10,
+          "after": 15,
+          "preserved": 10
+        },
+        "recommendation_retention_daily": {
+          "before": 0,
+          "after": 0,
+          "preserved": 0
+        },
+        "creator_analytics_processed_events": {
+          "before": 10,
+          "after": 15,
+          "preserved": 10
+        },
+        "recommendation_retention_exposures": {
+          "before": 0,
+          "after": 0,
+          "preserved": 0
+        }
+      }
+    },
+    "return": {
+      "cutover": [
+        {
+          "step": "new relay generation stopped before replacement",
+          "at": "2026-12-03T12:35:10.269971+00:00",
+          "confirmedAt": "2026-12-03T12:35:10.483936+00:00"
+        },
+        {
+          "step": "analytics-consumer",
+          "at": "2026-12-03T12:35:16.428150+00:00",
+          "imageId": "sha256:0a453a13d4bac952d615b7e672f19814b7bea40b6c43d632d4d4f5f2f2c9c66f",
+          "containerId": "37d8bd6cbcd8f6fbc5ba6258980d2f7a21078e53948e86975ef119965a787ed4"
+        },
+        {
+          "step": "media-worker",
+          "at": "2026-12-03T12:35:17.586034+00:00",
+          "imageId": "sha256:0a453a13d4bac952d615b7e672f19814b7bea40b6c43d632d4d4f5f2f2c9c66f",
+          "containerId": "b64d9a07bdab40917ed5a50105daca4c34f0dcec4544e756906521edec9baf2c"
+        },
+        {
+          "step": "api-1",
+          "at": "2026-12-03T12:35:23.993953+00:00",
+          "imageId": "sha256:0a453a13d4bac952d615b7e672f19814b7bea40b6c43d632d4d4f5f2f2c9c66f",
+          "containerId": "126176eb8bcc1713d755d5ffd55cda917d6713bb78a56dfa71c5548da4394042"
+        },
+        {
+          "step": "api-2",
+          "at": "2026-12-03T12:35:30.472030+00:00",
+          "imageId": "sha256:0a453a13d4bac952d615b7e672f19814b7bea40b6c43d632d4d4f5f2f2c9c66f",
+          "containerId": "43ad2347b0001c9d8ba5de52c4e5a47aeb64ab08858b05415eb9fe8b49b48ac4"
+        },
+        {
+          "step": "event-relay",
+          "at": "2026-12-03T12:35:31.599664+00:00",
+          "imageId": "sha256:0a453a13d4bac952d615b7e672f19814b7bea40b6c43d632d4d4f5f2f2c9c66f",
+          "containerId": "0f8b0b6a02ee08aebe47907168dc27f7372f218584eeb0f7d382901f7edd6fe1"
+        },
+        {
+          "step": "web",
+          "at": "2026-12-03T12:35:39.592580+00:00",
+          "imageId": "sha256:380230f5494a92884b78a201e2bc66a8857c77b66538e56002a17e75d468290d",
+          "containerId": "7b4a604ccf400313686794dc9b09ed34127484dd99871708d6c9fa9500bcbc54"
+        }
+      ],
+      "availability": {
+        "finishedAt": "2026-12-03T12:35:39.592877+00:00",
+        "seconds": 29.32,
+        "requests": 58,
+        "failures": 0,
+        "p95Ms": 35.62,
+        "rawReportedP95Ms": 31.72,
+        "p95Method": "nearest-rank: ceil(0.95 * sample count)"
+      },
+      "existingFixtureChecks": {
+        "at": "2026-12-03T12:35:47.719Z",
+        "scope": "Existing main-staging fixture after artifact cutover; real API and HLS, no new playback start generated by this verifier",
+        "passed": 6,
+        "failed": 0,
+        "checks": [
+          {
+            "name": "Both API upstreams ready and deployed web available",
+            "status": "pass"
+          },
+          {
+            "name": "Existing owner private preview and account/guest boundaries",
+            "status": "pass"
+          },
+          {
+            "name": "Existing public detail and complete HLS graph",
+            "status": "pass"
+          },
+          {
+            "name": "Existing favorite and saved history remain account-owned",
+            "status": "pass"
+          },
+          {
+            "name": "Existing creator notifications remain owned",
+            "status": "pass"
+          },
+          {
+            "name": "Recommendation pilot disabled and retention admin boundary preserved",
+            "status": "pass"
+          }
+        ],
+        "observedUpstreamCount": 3
+      },
+      "apiSmoke": {
+        "startedAt": "2026-12-03T12:35:47.776Z",
+        "finishedAt": "2026-12-03T12:36:20.663Z",
+        "counts": {
+          "pass": 17,
+          "fail": 0,
+          "skip": 3
+        },
+        "creatorAnalytics": {
+          "expectedStarts": 3,
+          "playbackStarts7d": 3,
+          "playbackStarts30d": 3,
+          "collectionStartedAt": "2026-12-03T10:30:32.648Z",
+          "completeSevenDayWindow": false,
+          "completeThirtyDayWindow": false
+        }
+      },
+      "browserSmoke": {
+        "browser": "Chromium",
+        "playwrightVersion": "Version 1.65.0",
+        "stats": {
+          "startTime": "2026-12-03T12:36:21.585Z",
+          "duration": 8826.485,
+          "expected": 2,
+          "skipped": 0,
+          "unexpected": 0,
+          "flaky": 0
+        }
+      },
+      "pipeline": {
+        "outbox": {
+          "pending": 0,
+          "published": 52,
+          "processing": 0
+        },
+        "counters": {
+          "processed": 52,
+          "creatorStarts": 20,
+          "trendingStarts": 20,
+          "creatorProcessed": 20,
+          "trendingProcessed": 20
+        },
+        "kafkaPartitions": [
+          {
+            "topic": "media-playback-events",
+            "partition": 0,
+            "offset": 13,
+            "end": 13,
+            "lag": 0
+          },
+          {
+            "topic": "media-playback-events",
+            "partition": 1,
+            "offset": 13,
+            "end": 13,
+            "lag": 0
+          },
+          {
+            "topic": "media-playback-events",
+            "partition": 2,
+            "offset": 26,
+            "end": 26,
+            "lag": 0
+          }
+        ]
+      },
+      "preservation": {
+        "favorites": {
+          "before": 2,
+          "after": 4,
+          "preserved": 2
+        },
+        "playlists": {
+          "before": 0,
+          "after": 0,
+          "preserved": 0
+        },
+        "kkphim_library": {
+          "before": 0,
+          "after": 0,
+          "preserved": 0
+        },
+        "playlist_items": {
+          "before": 0,
+          "after": 0,
+          "preserved": 0
+        },
+        "processed_events": {
+          "before": 26,
+          "after": 52,
+          "preserved": 26
+        },
+        "creator_notifications": {
+          "before": 6,
+          "after": 12,
+          "preserved": 6
+        },
+        "trending_processed_events": {
+          "before": 10,
+          "after": 20,
+          "preserved": 10
+        },
+        "recommendation_retention_daily": {
+          "before": 0,
+          "after": 0,
+          "preserved": 0
+        },
+        "creator_analytics_processed_events": {
+          "before": 10,
+          "after": 20,
+          "preserved": 10
+        },
+        "recommendation_retention_exposures": {
+          "before": 0,
+          "after": 0,
+          "preserved": 0
+        }
+      }
+    }
+  },
+  "final": {
+    "applicationRelease": "c9b36ebdc71f0d07bd2a4c0924dd4eaf4cf2133f",
+    "migrationJournalEntries": 16,
+    "migrationJournalUnchanged": true,
+    "collectionMarkersUnchanged": true,
+    "originalObjectsPreserved": 46,
+    "objectsAfterFreshSmokes": 92,
+    "newFixtureProjectionChecks": {
+      "fixtures": 2,
+      "sessionsPerFixture": 5,
+      "trendingStartsPerFixture": 5,
+      "creatorStartsPerFixture": 5,
+      "verifiedAt": "2026-12-03T12:38:19.007107+00:00"
+    },
+    "retentionExposureRows": 0,
+    "retentionAggregateRows": 0,
+    "unchangedLoadContainers": 15,
+    "unchangedStagingDependencyContainers": 8,
+    "originalEnvironmentUnchanged": true,
+    "recommendationsEnabled": false
+  },
+  "limits": [
+    "Different immutable artifacts with identical production backend JS; this tests orchestration and retained-data compatibility, not recovery from an API/schema behavior regression.",
+    "Older web OCI revision label is not a pristine tracked-Dockerfile build attestation; actual origin and deployed browser behavior were verified.",
+    "Short readiness/catalog probes do not establish zero downtime for all routes or any capacity/SLO claim.",
+    "The existing playlist, KKPhim-library and retention tables contained no rows; no populated-row preservation or real-user D+7 result is claimed for those tables.",
+    "Each API smoke retains three skips: live provider, real-user recommendation/D+7 comparison, and combined backup-restore/Kubernetes-HPA category.",
+    "Backups were taken but not restored during this drill. No remote/public deployment, CDN, HPA, off-site/WAL recovery or full-service RPO/RTO was verified."
+  ],
+  "rawEvidenceLocation": "~/.local/share/streamflow-staging/evidence/binary-rollback-20261203 (outside Git)",
+  "rawArtifactFingerprints": [
+    {
+      "path": "before-containers.json",
+      "bytes": 11687,
+      "sha256": "59ead6fdc800112fa74adc120d3108d86bd83d1bbeed2a404f4e3565246b6733"
+    },
+    {
+      "path": "before-database.json",
+      "bytes": 14656,
+      "sha256": "4b23812db754f04fa6ae187a8fddaad7ad8ffb714e6e8a75a433520e8d8c4f36"
+    },
+    {
+      "path": "before-existing-fixture-initial.json",
+      "bytes": 699,
+      "sha256": "d6c5381545036e4410298177ec862975e9bbc8078a3790f5c9ed90c32acf062c"
+    },
+    {
+      "path": "before-existing-fixture-initial.log",
+      "bytes": 545,
+      "sha256": "754d02b3c6db7ee861037942fd23c0dc13045aaee56e1ca6591e8cf4ac43584f"
+    },
+    {
+      "path": "before-existing-fixture.json",
+      "bytes": 898,
+      "sha256": "57db212b3b3dd8b326f4d097f306c2c538ea233aa16462bc37ad797952b054bc"
+    },
+    {
+      "path": "before-existing-fixture.log",
+      "bytes": 714,
+      "sha256": "da7f8a76081f2c7ca7fc96c953bc37664bbce5ac708fdf3fb077744e932faab7"
+    },
+    {
+      "path": "before-kafka.json",
+      "bytes": 346,
+      "sha256": "6ebe76b3afacaf3e94d388cd5a816c515924be69c85233e9a99a2e78f73d7459"
+    },
+    {
+      "path": "before-kafka.txt",
+      "bytes": 873,
+      "sha256": "1e02bbf1f883315b5c542099082ba4e4ff32180211e5b8e1b49a305dec9393f2"
+    },
+    {
+      "path": "before-objects.json",
+      "bytes": 15276,
+      "sha256": "29a6b1497ea61a169c04ab431af6efbf2941e88277ed99d2b53cd9511c34792f"
+    },
+    {
+      "path": "before-objects.log",
+      "bytes": 141,
+      "sha256": "9cbae22d24dd293b3f03aa1fff479ba138f971a552c068c0c47012acd35a4b6a"
+    },
+    {
+      "path": "compatibility.json",
+      "bytes": 1296,
+      "sha256": "b088254a5b28cae701891da66fc311810db6e719e567dca3609723c945834e93"
+    },
+    {
+      "path": "configuration-comparison.json",
+      "bytes": 302,
+      "sha256": "a8b6fdefe219d879b7be98312a7366a9bebe5017bf1548d0e9f8341d925146e7"
+    },
+    {
+      "path": "database-backup.json",
+      "bytes": 203,
+      "sha256": "a70da9eb30bd0f3ea4f82250a9be02cbdd25dab9b69b0f10bfe9f3ec7f5f98a7"
+    },
+    {
+      "path": "drill-result.json",
+      "bytes": 18127,
+      "sha256": "05113d94228eff6e6aee0c05e05ef544aca44662cbc4000a910076ad7755da5a"
+    },
+    {
+      "path": "final-containers.json",
+      "bytes": 11685,
+      "sha256": "e2b499d6beb6a2da276f2aae8c533cfcc5bffc719b38ac699847199029ba4d7a"
+    },
+    {
+      "path": "known-fixture-projections.json",
+      "bytes": 353,
+      "sha256": "70fdf31834747f2acf97d0035e9c209080daff6a37b98b689df5227f4d0eff6e"
+    },
+    {
+      "path": "return-analytics-consumer.log",
+      "bytes": 364,
+      "sha256": "ecbf4c5349201925b5f2bb0327e8717fc5d96fa5cb25133854afc3560fbde096"
+    },
+    {
+      "path": "return-api-1.log",
+      "bytes": 286,
+      "sha256": "e6dfae9448f1bfdfec18fbe45fde4aef9f37b7c57a42c379ca972df06b23ff17"
+    },
+    {
+      "path": "return-api-2.log",
+      "bytes": 286,
+      "sha256": "728a77d126a462f9cfd5cfbffa89c99a4b14934f3c711e644423b9d10ab5a85a"
+    },
+    {
+      "path": "return-api-smoke.json",
+      "bytes": 16830,
+      "sha256": "9fbe52c3a1f721e9b6178d38b943fee0b97b95fda54d0e254c9bde29a710b580"
+    },
+    {
+      "path": "return-api-smoke.log",
+      "bytes": 1028,
+      "sha256": "060a1df48dc85f6334dc306b5574f7dc09c0eee0e0c14fa9788a656926490fa0"
+    },
+    {
+      "path": "return-availability.json",
+      "bytes": 7864,
+      "sha256": "3bcadb25a0b2132aa23b3fdbfcb082aca3af4410f48bf53554e14544e82f2feb"
+    },
+    {
+      "path": "return-browser/report.json",
+      "bytes": 5916,
+      "sha256": "1259a566a745b47cbe6ddaee7801a9f222e654bdc9f3664ac897235355b9847b"
+    },
+    {
+      "path": "return-browser/results/.last-run.json",
+      "bytes": 45,
+      "sha256": "91d1c43004802cd49950d78eb11c8fa7d05da8ffffe219a8b13b2f561bc00903"
+    },
+    {
+      "path": "return-browser/results/staging.smoke.ts-deployed--b10d0-tion-fits-a-mobile-viewport/guest-mobile.png",
+      "bytes": 110794,
+      "sha256": "46b1e0056c73e1f8a008b5bb9f138b4bc4d87d4f595239a9f87593709330b766"
+    },
+    {
+      "path": "return-browser/results/staging.smoke.ts-deployed--d8c93-brary-and-account-isolation/guest-desktop.png",
+      "bytes": 152100,
+      "sha256": "9db7c1f5995827e4fc8375802a09d8489b93bf9b3387c4f46f818b334284a4d0"
+    },
+    {
+      "path": "return-browser.log",
+      "bytes": 446,
+      "sha256": "52a5367885361a1ac723346c10d0b40f1641a90d5cbdb880d1ad1cd3b5837609"
+    },
+    {
+      "path": "return-containers.json",
+      "bytes": 11685,
+      "sha256": "e2b499d6beb6a2da276f2aae8c533cfcc5bffc719b38ac699847199029ba4d7a"
+    },
+    {
+      "path": "return-cutover.json",
+      "bytes": 1711,
+      "sha256": "beae169662d28e0359c0daa142764ccb93fe06630a1f6b07b230ec4eec2b3180"
+    },
+    {
+      "path": "return-database.json",
+      "bytes": 25838,
+      "sha256": "55a94a6bc87e74fd17e87dd85793f8f5830ce6471c40dcb4086f3ce114de2a21"
+    },
+    {
+      "path": "return-event-relay.log",
+      "bytes": 322,
+      "sha256": "5318a8b4b9a12d598bc4fa162d011a8d567e1a25a68c69dd0fd76ca8c54b8080"
+    },
+    {
+      "path": "return-existing-fixture.json",
+      "bytes": 898,
+      "sha256": "9df2a92929cca418efcba4b043b30f1098feaffaa07a751f765694a14ad5062b"
+    },
+    {
+      "path": "return-existing-fixture.log",
+      "bytes": 714,
+      "sha256": "86c445ca209bc9f0e87aeb75e4a432be64efec34a431ae7fcdffa01b1c1ca07f"
+    },
+    {
+      "path": "return-kafka.json",
+      "bytes": 342,
+      "sha256": "5308816b0f791aa0a76a86a8f925eaf04e8b9d15a2ed7b73a3370c80b0667ed6"
+    },
+    {
+      "path": "return-kafka.txt",
+      "bytes": 873,
+      "sha256": "54b63c7426a8621adcff813f0c9e9ebad1bd876168ba569ed9797911a68312d1"
+    },
+    {
+      "path": "return-media-worker.log",
+      "bytes": 328,
+      "sha256": "6ca7a64a0fe1425279937df4e22c0b0573241acde8eaec2778b9e00e48c10479"
+    },
+    {
+      "path": "return-nginx-api-1.log",
+      "bytes": 65,
+      "sha256": "ec849284446a13b220ca379ec4870ca33cdcf78953b35581673ef421a2b1b2f9"
+    },
+    {
+      "path": "return-nginx-api-2.log",
+      "bytes": 65,
+      "sha256": "fbf426f100fc2a52a1e119f9f2de8936aab9c729206403d72c17ee488afd3cab"
+    },
+    {
+      "path": "return-nginx-web.log",
+      "bytes": 65,
+      "sha256": "bccb309faaa3af30619f62a732f37d6b566bf8bacf04a475c5a44d1b11d73695"
+    },
+    {
+      "path": "return-objects.json",
+      "bytes": 30336,
+      "sha256": "6d3e06dbd04cc3e64de828ee3da2c45ae987b0fd35b87ef099070d4d390cf539"
+    },
+    {
+      "path": "return-objects.log",
+      "bytes": 142,
+      "sha256": "2b034b885b7bb34e736f337c1545c26299a8bb16f4566ca1102fc51683f4f2f4"
+    },
+    {
+      "path": "return-preservation.json",
+      "bytes": 869,
+      "sha256": "b2996bf525718afa8e15e69a0a4e098c0900a76efb252ff0417caa2987e819de"
+    },
+    {
+      "path": "return-stop-relay.log",
+      "bytes": 107,
+      "sha256": "b26bbe55e77c96abef94aee0de39fb81abe6822e234cb52f9000b45583454783"
+    },
+    {
+      "path": "return-web.log",
+      "bytes": 274,
+      "sha256": "aae492bcce40d7c730a060ea7561158a75f20bc54a30fa72563eb4bbc5bbcde4"
+    },
+    {
+      "path": "rollback-analytics-consumer.log",
+      "bytes": 364,
+      "sha256": "ecbf4c5349201925b5f2bb0327e8717fc5d96fa5cb25133854afc3560fbde096"
+    },
+    {
+      "path": "rollback-api-1.log",
+      "bytes": 286,
+      "sha256": "e6dfae9448f1bfdfec18fbe45fde4aef9f37b7c57a42c379ca972df06b23ff17"
+    },
+    {
+      "path": "rollback-api-2.log",
+      "bytes": 286,
+      "sha256": "728a77d126a462f9cfd5cfbffa89c99a4b14934f3c711e644423b9d10ab5a85a"
+    },
+    {
+      "path": "rollback-api-smoke.json",
+      "bytes": 16830,
+      "sha256": "9ce3a71bbfc2cd3fad9797d9b7d24acb2215bbd739f91e2d789968ca17d703a3"
+    },
+    {
+      "path": "rollback-api-smoke.log",
+      "bytes": 1028,
+      "sha256": "060a1df48dc85f6334dc306b5574f7dc09c0eee0e0c14fa9788a656926490fa0"
+    },
+    {
+      "path": "rollback-availability.json",
+      "bytes": 6664,
+      "sha256": "c695b4706874f8dcc067df2b0845e09672a52e6e26d790f7eab3ac01f0f9cfe8"
+    },
+    {
+      "path": "rollback-browser/report.json",
+      "bytes": 5922,
+      "sha256": "5698b5ebebc51e5aa3a088a9328aa75d447e7ef8541d1efb4d1d6113fd8138d9"
+    },
+    {
+      "path": "rollback-browser/results/.last-run.json",
+      "bytes": 45,
+      "sha256": "91d1c43004802cd49950d78eb11c8fa7d05da8ffffe219a8b13b2f561bc00903"
+    },
+    {
+      "path": "rollback-browser/results/staging.smoke.ts-deployed--b10d0-tion-fits-a-mobile-viewport/guest-mobile.png",
+      "bytes": 105318,
+      "sha256": "83682a5f24a8e2ca8657b4ec03820129ea1d9c28e9ad1990cabe91fe32f73015"
+    },
+    {
+      "path": "rollback-browser/results/staging.smoke.ts-deployed--d8c93-brary-and-account-isolation/guest-desktop.png",
+      "bytes": 765610,
+      "sha256": "8130571ce1efd7ef641bc89a3280c4192741b00942a825ab2c1b2f7da5c0263d"
+    },
+    {
+      "path": "rollback-browser.log",
+      "bytes": 446,
+      "sha256": "c9d222e1395685d5fe9435e2d111f01e92d7a6c6ce545bda98d746eab2f2d55c"
+    },
+    {
+      "path": "rollback-containers.json",
+      "bytes": 11685,
+      "sha256": "2f8f7a3b32b539224a0b0a4dd0f834e83964762b8f48c5cfc2d50ffd5a210684"
+    },
+    {
+      "path": "rollback-cutover.json",
+      "bytes": 1711,
+      "sha256": "09074d2e78ea747dc506fd9f9c409c5c30ff47346d4e1b4d9a599910d3c2a266"
+    },
+    {
+      "path": "rollback-database.json",
+      "bytes": 20249,
+      "sha256": "d8e763106084807a72c4d247bce7344eff24b1c8b835e2931781c65b737fc4da"
+    },
+    {
+      "path": "rollback-event-relay.log",
+      "bytes": 322,
+      "sha256": "5318a8b4b9a12d598bc4fa162d011a8d567e1a25a68c69dd0fd76ca8c54b8080"
+    },
+    {
+      "path": "rollback-existing-fixture.json",
+      "bytes": 898,
+      "sha256": "89c7c37198e3d9e3233dc589a4faf4b2b64a3b75608e89530adeeaa523fb7a8a"
+    },
+    {
+      "path": "rollback-existing-fixture.log",
+      "bytes": 714,
+      "sha256": "5e1ec9e33236d1f0cf382522b79aa16a0e9d96898c200c5d45872d561afcb896"
+    },
+    {
+      "path": "rollback-kafka.json",
+      "bytes": 342,
+      "sha256": "418d6f39d5712bd53655df5c4c060a7b72400203c9bc6ed0de0e0ef4fe63d1db"
+    },
+    {
+      "path": "rollback-kafka.txt",
+      "bytes": 873,
+      "sha256": "715612be2ec72fb3a4ab77b3df898fb357b908468b2d475440f9be20de1edc1c"
+    },
+    {
+      "path": "rollback-media-worker.log",
+      "bytes": 328,
+      "sha256": "6ca7a64a0fe1425279937df4e22c0b0573241acde8eaec2778b9e00e48c10479"
+    },
+    {
+      "path": "rollback-nginx-api-1.log",
+      "bytes": 63,
+      "sha256": "51f190202fe62187cf3c8fdbd8ad8ed6f63405e10f4510909b90677cc5209f11"
+    },
+    {
+      "path": "rollback-nginx-api-2.log",
+      "bytes": 63,
+      "sha256": "418bb6c694936c260bc9c5a662c04d455ee81d72bed528927b5fa9f69c9d38ba"
+    },
+    {
+      "path": "rollback-nginx-web.log",
+      "bytes": 65,
+      "sha256": "c05070641def85b6c725c807dfc2e6202512c2a20d798d3a7325136e93651552"
+    },
+    {
+      "path": "rollback-objects.json",
+      "bytes": 22806,
+      "sha256": "ef962ace21f98e46e429f6d78340457d519936ca47404210547f32d7878dac22"
+    },
+    {
+      "path": "rollback-objects.log",
+      "bytes": 142,
+      "sha256": "b22b3dcbaf989735c1bfca2807a35f2936125b22f890d6449c7f0923e7069d20"
+    },
+    {
+      "path": "rollback-preservation.json",
+      "bytes": 868,
+      "sha256": "b578428107753691ebe31b3dc7774d8958bb46a588354dfedf2cc5487ac5bf86"
+    },
+    {
+      "path": "rollback-stop-relay.log",
+      "bytes": 107,
+      "sha256": "b26bbe55e77c96abef94aee0de39fb81abe6822e234cb52f9000b45583454783"
+    },
+    {
+      "path": "rollback-web.log",
+      "bytes": 274,
+      "sha256": "aae492bcce40d7c730a060ea7561158a75f20bc54a30fa72563eb4bbc5bbcde4"
+    }
+  ],
+  "success": true,
+  "protectedHelpers": [
+    {
+      "path": "~/.local/share/streamflow-staging/binary-rollback-20261203/rollback_drill.py",
+      "bytes": 15098,
+      "sha256": "a9d77158a36a64428b0467047e7c6fcd26651e346143264967f63b5e70c45117"
+    },
+    {
+      "path": "~/.local/share/streamflow-staging/binary-rollback-20261203/verify-existing.mjs",
+      "bytes": 5792,
+      "sha256": "01dc5828cbad594b8173867e96fcdcfb67d151c197d3bd0ca3acd8fbb57173f0"
+    },
+    {
+      "path": "~/.local/share/streamflow-staging/binary-rollback-20261203/objects.mjs",
+      "bytes": 1714,
+      "sha256": "cac06227d4a5085d57f8788015516f92611973b91619a85b999df096e66516f5"
+    }
+  ],
+  "orchestrationFinishedAt": "2026-12-03T12:36:33.618867+00:00"
+}

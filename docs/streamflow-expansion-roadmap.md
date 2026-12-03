@@ -8,6 +8,8 @@ Mục tiêu đề xuất là giúp người xem khám phá và quay lại nội 
 
 **Bổ sung ngày 2026-12-03 — staging riêng trên máy hiện tại.** Đã triển khai bản `c9b36eb` với HTTPS, hai API, web production và event pipeline; smoke API đạt 17 pass/0 fail/3 skip, browser đạt 2/2 và ba kiểm tra KKPhim live riêng đạt. Bản phục hồi riêng khớp 33 bảng/103 dòng và 23 object, đồng thời chạy được luồng xuất bản mới. Stack tải cũ được giữ nguyên. Đây là nghiệm thu staging loopback; chưa triển khai public/remote, đo năng lực mới, xác minh backup off-site hay mở pilot người dùng thật/D+7. Sweep private object cuối đã được nghiệm thu riêng: không còn object/asset của fixture, trạng thái `REMOVED`; 23 object khác được giữ nguyên. [Bổ sung kiểm chứng xóa](experiments/025-private-object-cleanup.md). [Bằng chứng và giới hạn](experiments/024-isolated-local-staging-acceptance.md).
 
+**Bổ sung ngày 2026-12-03 — diễn tập binary rollback local.** Đã thay sáu workload staging từ `c9b36eb` về image tương thích `495501f`, kiểm chứng rồi đưa lại về `c9b36eb`. Cả hai chiều đạt API 17 pass/0 fail/3 skip và browser 2/2; 107 request theo dõi cutover không lỗi. Migration, collection markers, dữ liệu cũ và consumer offsets được giữ; stack tải cũ không đổi. Hai artifact có mã backend giống nhau, nên chưa kiểm chứng rollback qua thay đổi hành vi API/schema. [Kết quả và giới hạn](experiments/026-binary-rollback.md).
+
 ## Thứ tự ưu tiên
 
 | Mức | Hạng mục | Kết quả cần có | Công sức dự kiến |

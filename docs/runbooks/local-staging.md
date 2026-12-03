@@ -10,6 +10,8 @@ in [Experiment 024](../experiments/024-isolated-local-staging-acceptance.md),
 including the application revision, image IDs and remaining scope limits.
 [Experiment 025](../experiments/025-private-object-cleanup.md) subsequently
 closed the final private-object sweep for the isolated restore fixture.
+[Experiment 026](../experiments/026-binary-rollback.md) records the later
+binary rollback and return to the original application release.
 
 | Surface | URL |
 | --- | --- |

@@ -140,3 +140,7 @@ Remote/public deployment, CDN behavior, off-site/scheduled recovery, a binary
 rollback exercise, Kubernetes HPA, capacity of this revision, the final private
 object sweep and a real-user pilot/D+7 effect remain outside the verified scope.
 The short rollout measurement does not replace the prior capacity baseline.
+
+**Later local rollback exercise, 2026-12-03:** [Experiment 026](026-binary-rollback.md)
+subsequently verified replacement by compatible older images and return to this
+application release. This does not change the historical scope of the run above.

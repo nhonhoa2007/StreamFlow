@@ -134,6 +134,11 @@ Disable the pilot immediately for an ownership/privacy regression, unusable reco
 
 ## Future deployment: disable and roll back
 
+The isolated local image rollback and return were exercised on 2026-12-03;
+[Experiment 026](../experiments/026-binary-rollback.md) records artifact
+compatibility, cutover order, preserved data and the limits of that drill.
+Remote/public target acceptance still requires its own exercise.
+
 1. Set `RECOMMENDATIONS_ENABLED=false` consistently and replace API replicas. Verify ordinary trending/recent behavior and that already-issued experiment tokens no longer record trial interactions. A zero rollout share is control-only, not disabled. Use `TRENDING_ENABLED=false` only if all discovery should be hidden.
 2. If binaries must revert, restore compatible previous immutable images/configuration one workload at a time. **Keep a consumer capable of both activated projections running, or pause consumption until that compatible consumer is available.** Do not roll the consumer back to a pre-`0010`/pre-`0014` projection implementation while it can acknowledge post-activation events. Preserve its consumer group/offsets. Stop the new relay generation before starting the previous relay implementation. Keep migrations `0009`–`0015`, collection-start markers, deduplication state, saved movies, notifications and retention aggregates intact. A binary rollback does not require dropping additive schema or replaying events.
 3. Verify readiness, private preview, public HLS, library ownership and pipeline drain. Record counters before/after rollback and rerun the affected smoke cases. Restore backups only for an actual data-recovery requirement, using the isolated procedure and measured recovery objectives.
