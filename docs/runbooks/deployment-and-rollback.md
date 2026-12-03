@@ -96,6 +96,6 @@ docker compose -f infra/compose/compose.stage-b.yaml up -d --no-deps api-2
 
 ### Step 4.4: Verify Rollback Success
 ```bash
-curl -s http://localhost/health/ready | grep "ok"
+curl -f http://localhost/health/ready
 ```
 Record incident in `docs/postmortems/`.

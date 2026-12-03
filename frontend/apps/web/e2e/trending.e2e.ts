@@ -1033,7 +1033,7 @@ test("real-stack personalized recommendations follow each account's signals and 
     // This fixed loopback database is the demo, never the pre-existing Stage B stack.
     const { createDatabase } = await import("@streamflow/database");
     const db = createDatabase(
-      "postgres://streamflow:streamflow-demo@127.0.0.1:15432/streamflow_demo",
+      "postgres://streamflow:streamflow-demo@127.0.0.1:15433/streamflow_demo",
     );
     try {
       for (const [owner, ids, label] of [
