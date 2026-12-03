@@ -6,6 +6,8 @@ Mục tiêu đề xuất là giúp người xem khám phá và quay lại nội 
 
 **Bổ sung ngày 2026-11-30 — hoàn tất local.** Đã sửa dependency của browser test để typecheck chạy được từ checkout sạch; [CI run 46427193092](https://github.com/nhonhoa2007/StreamFlow/actions/runs/46427193092) pass toàn bộ cho application commit `32ff29b`, không có annotation. Đã kiểm tra thủ công phần nội dung liên quan ở desktop/mobile emulation và lưu ảnh, số đo. Chủ dự án chọn hoàn tất local trước; các bước deployment/CDN, năng lực, phục hồi và thử nghiệm người dùng thật vẫn để cho đợt sau. Không thay đổi mốc tải đã đo. [Báo cáo bổ sung](experiments/021-ci-and-related-ui-follow-up.md).
 
+**Bổ sung ngày 2026-12-03 — staging riêng trên máy hiện tại.** Đã triển khai bản `c9b36eb` với HTTPS, hai API, web production và event pipeline; smoke API đạt 17 pass/0 fail/3 skip, browser đạt 2/2 và ba kiểm tra KKPhim live riêng đạt. Bản phục hồi riêng khớp 33 bảng/103 dòng và 23 object, đồng thời chạy được luồng xuất bản mới. Stack tải cũ được giữ nguyên. Đây là nghiệm thu staging loopback; chưa triển khai public/remote, đo năng lực mới, xác minh backup off-site hay mở pilot người dùng thật/D+7. Bước sweep private object cuối chưa được chờ trong kiểm tra xóa. [Bằng chứng và giới hạn](experiments/024-isolated-local-staging-acceptance.md).
+
 ## Thứ tự ưu tiên
 
 | Mức | Hạng mục | Kết quả cần có | Công sức dự kiến |

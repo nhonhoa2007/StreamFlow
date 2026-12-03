@@ -5,6 +5,10 @@ This deployment uses Docker context `default`, Compose project
 network, credentials and application containers are separate from
 `streamflow-stage-b-load`. The load overlay is not used.
 
+The first deployment and its smoke/recovery results on 2026-12-03 are recorded
+in [Experiment 024](../experiments/024-isolated-local-staging-acceptance.md),
+including the application revision, image IDs and remaining scope limits.
+
 | Surface | URL |
 | --- | --- |
 | Web and API gateway | `https://127.0.0.1:18443` |

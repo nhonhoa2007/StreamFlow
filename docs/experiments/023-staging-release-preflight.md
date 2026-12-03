@@ -5,6 +5,12 @@ Date: **2026-12-03**, Asia/Ho_Chi_Minh; observations recorded by
 This record covers deployment discovery and local release-check repairs. No
 staging migration, application rollout, backup/restore or remote smoke was run.
 
+**Later on 2026-12-03:** the operator requested a new isolated staging on this
+machine. Deployment, smoke and representative recovery results are recorded in
+[Experiment 024](024-isolated-local-staging-acceptance.md). The observations
+below preserve the earlier preflight scope; remote/public deployment is still
+unverified.
+
 ## Target discovery
 
 The repository's [expansion release runbook](../runbooks/expansion-release.md)

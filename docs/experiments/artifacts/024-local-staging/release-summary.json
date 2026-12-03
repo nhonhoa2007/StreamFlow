@@ -1,0 +1,478 @@
+{
+  "version": 1,
+  "scope": "Isolated loopback staging on the current machine; synthetic accounts and generated media except for separately identified live-provider checks",
+  "applicationRelease": "c9b36ebdc71f0d07bd2a4c0924dd4eaf4cf2133f",
+  "hostedVerification": {
+    "runId": 47087656397,
+    "conclusion": "success",
+    "url": "https://github.com/nhonhoa2007/StreamFlow/actions/runs/47087656397"
+  },
+  "target": {
+    "dockerContext": "default",
+    "composeProject": "streamflow-staging",
+    "webAndApi": "https://127.0.0.1:18443",
+    "mediaOrigin": "https://127.0.0.1:19443",
+    "prometheus": "http://127.0.0.1:19091"
+  },
+  "images": {
+    "STREAMFLOW_APP_IMAGE": {
+      "tag": "streamflow-staging-app:c9b36ebdc71f",
+      "imageId": "sha256:0a453a13d4bac952d615b7e672f19814b7bea40b6c43d632d4d4f5f2f2c9c66f",
+      "registryDigests": [
+        "streamflow-staging-app@sha256:0a453a13d4bac952d615b7e672f19814b7bea40b6c43d632d4d4f5f2f2c9c66f"
+      ]
+    },
+    "STREAMFLOW_WEB_IMAGE": {
+      "tag": "streamflow-staging-web:c9b36ebdc71f",
+      "imageId": "sha256:380230f5494a92884b78a201e2bc66a8857c77b66538e56002a17e75d468290d",
+      "registryDigests": [
+        "streamflow-staging-web@sha256:380230f5494a92884b78a201e2bc66a8857c77b66538e56002a17e75d468290d"
+      ]
+    }
+  },
+  "recommendations": {
+    "enabled": false,
+    "configuredSharePercent": 10,
+    "cohorts": 0,
+    "matureCohorts": 0
+  },
+  "apiSmoke": {
+    "startedAt": "2026-12-03T10:40:41.052Z",
+    "finishedAt": "2026-12-03T10:41:12.511Z",
+    "counts": {
+      "pass": 17,
+      "fail": 0,
+      "skip": 3
+    },
+    "checks": [
+      {
+        "name": "Gateway readiness and web",
+        "status": "pass",
+        "durationMs": 1610
+      },
+      {
+        "name": "Two ordinary accounts register and log in",
+        "status": "pass",
+        "durationMs": 929
+      },
+      {
+        "name": "Administrator login and role",
+        "status": "pass",
+        "durationMs": 224
+      },
+      {
+        "name": "Secure refresh rotation, sign-out and revoked cookie",
+        "status": "pass",
+        "durationMs": 1159
+      },
+      {
+        "name": "Generate and directly upload legal video",
+        "status": "pass",
+        "durationMs": 1195
+      },
+      {
+        "name": "Worker processes upload into private review state",
+        "status": "pass",
+        "durationMs": 3248
+      },
+      {
+        "name": "Private submission and preview ownership",
+        "status": "pass",
+        "durationMs": 2261
+      },
+      {
+        "name": "Reject with reason, notify privately, and prevent duplicate decision",
+        "status": "pass",
+        "durationMs": 2252
+      },
+      {
+        "name": "Edit, resubmit, approve, and publish through worker",
+        "status": "pass",
+        "durationMs": 2360
+      },
+      {
+        "name": "Guest nonempty catalog, detail, and complete HLS graph",
+        "status": "pass",
+        "durationMs": 1351
+      },
+      {
+        "name": "Favorites are account-owned and removable",
+        "status": "pass",
+        "durationMs": 905
+      },
+      {
+        "name": "Playlist CRUD and cross-account ownership",
+        "status": "pass",
+        "durationMs": 1799
+      },
+      {
+        "name": "Playback progress, resume, playing validation and history privacy",
+        "status": "pass",
+        "durationMs": 2479
+      },
+      {
+        "name": "Discovery feed, impression, selection and synthetic start deduplication",
+        "status": "pass",
+        "durationMs": 1578
+      },
+      {
+        "name": "Recommendations remain disabled and reject identity/cohort overrides",
+        "status": "pass",
+        "durationMs": 1121
+      },
+      {
+        "name": "Admin aggregate endpoints enforce authentication, role and strict queries",
+        "status": "pass",
+        "durationMs": 5408
+      },
+      {
+        "name": "Creator analytics reaches known session starts through event pipeline",
+        "status": "pass",
+        "durationMs": 1575
+      },
+      {
+        "name": "Live KKPhim provider save/resume",
+        "status": "skip",
+        "reason": "External provider availability and legal playback are assessed separately; no fixture is labelled live-provider evidence."
+      },
+      {
+        "name": "Real recommendation pilot and seven-day retention",
+        "status": "skip",
+        "reason": "Recommendations deliberately remain disabled; a synthetic smoke cannot establish a real-user baseline or mature D+7 effect."
+      },
+      {
+        "name": "Backup restore and Kubernetes HPA",
+        "status": "skip",
+        "reason": "Separate environment recovery/cluster exercises, outside this API smoke."
+      }
+    ],
+    "creatorAnalytics": {
+      "expectedStarts": 3,
+      "playbackStarts7d": 3,
+      "playbackStarts30d": 3,
+      "collectionStartedAt": "2026-12-03T10:30:32.648Z",
+      "completeSevenDayWindow": false,
+      "completeThirtyDayWindow": false
+    }
+  },
+  "browserSmoke": {
+    "playwrightVersion": "1.65.0",
+    "browser": "Chromium; exact browser version not saved",
+    "stats": {
+      "startTime": "2026-12-03T10:41:13.168Z",
+      "duration": 9084.185000000001,
+      "expected": 2,
+      "skipped": 0,
+      "unexpected": 0,
+      "flaky": 0
+    },
+    "coverage": [
+      "Actual HLS playback and trusted native playing event",
+      "Playing endpoint, progress persistence and resume",
+      "Favorites/library, logout and account isolation",
+      "Mobile guest navigation in viewport simulation"
+    ],
+    "physicalDevice": false,
+    "crossBrowser": false
+  },
+  "rollingAvailability": {
+    "finishedAt": "2026-12-03T10:40:14.234952+00:00",
+    "seconds": 24.17,
+    "requests": 90,
+    "failures": 0,
+    "p95Ms": 13.9
+  },
+  "recovery": {
+    "initialDatabaseBackup": {
+      "path": "backups/pre-migration-empty.dump",
+      "bytes": 863,
+      "sha256": "8e499f29c3ed007436cdc08e6876644713fd88ba1f48ccb6c4385b835fd34496",
+      "selectedTocEntryCount": 0,
+      "header": [
+        "; Archive created at 2026-12-03 10:30:30 UTC",
+        ";     dbname: streamflow_staging",
+        ";     TOC Entries: 4",
+        "; Selected TOC Entries:"
+      ]
+    },
+    "representativeDatabaseBackup": {
+      "at": "2026-12-03T10:37:43.084520+00:00",
+      "bytes": 92298,
+      "sha256": "faa7208c200415939f43860a3eefa742ee70fe83d352fda43db1188cc3ae875f"
+    },
+    "databaseRestore": {
+      "at": "2026-12-03T10:38:26.534546+00:00",
+      "seconds": 7.17,
+      "matchedTables": 33,
+      "matchedRows": 103
+    },
+    "allTableChecksumsMatch": true,
+    "bucketsBackup": {
+      "mode": "backup",
+      "at": "2026-12-03T10:37:12.761Z",
+      "buckets": [
+        {
+          "name": "streamflow-staging",
+          "objects": 11,
+          "bytes": 3408562
+        },
+        {
+          "name": "streamflow-staging-private",
+          "objects": 12,
+          "bytes": 5281837
+        }
+      ]
+    },
+    "bucketsRestore": {
+      "mode": "restore",
+      "at": "2026-12-03T10:40:04.039Z",
+      "buckets": [
+        {
+          "name": "streamflow-staging",
+          "objects": 11,
+          "bytes": 3408562
+        },
+        {
+          "name": "streamflow-staging-private",
+          "objects": 12,
+          "bytes": 5281837
+        }
+      ]
+    },
+    "restoredFixture": {
+      "at": "2026-12-03T10:40:31.033Z",
+      "passed": 4,
+      "checks": [
+        "Previously published HLS remains readable",
+        "Restored owner preview capability works",
+        "Restored private preview rejects other account",
+        "Restored private bucket rejects anonymous object reads"
+      ]
+    },
+    "freshWorkflowApiSmoke": {
+      "startedAt": "2026-12-03T10:40:29.778Z",
+      "finishedAt": "2026-12-03T10:41:01.343Z",
+      "counts": {
+        "pass": 17,
+        "fail": 0,
+        "skip": 3
+      }
+    },
+    "restoreOnlyRemoval": {
+      "at": "2026-12-03T10:48:00.502Z",
+      "scope": "New generated fixture only in isolated restore project",
+      "passed": 4,
+      "checks": [
+        "Removed detail and playback manifest unavailable",
+        "Removed fixture excluded from catalog and discovery",
+        "Removed fixture excluded from favorites and history",
+        "Worker purged published fixture keys"
+      ],
+      "privateOriginalObjectsRemaining": 1,
+      "limits": [
+        "Private cleanup defers until live signed upload capabilities expire; final private sweep was not awaited. No CDN is configured."
+      ]
+    }
+  },
+  "liveProvider": {
+    "at": "2026-12-03T10:43:43.754Z",
+    "slug": "ke-hoach-cua-quy-du-phan-2",
+    "episode": "tap-01",
+    "checks": [
+      {
+        "name": "Live-provider metadata and saved episode/progress ownership, resume, removal",
+        "status": "pass"
+      },
+      {
+        "name": "Native live-provider HLS playback on deployed web",
+        "status": "pass"
+      },
+      {
+        "name": "Provider embed playback after injected direct-HLS failure",
+        "status": "pass"
+      }
+    ],
+    "limits": [
+      "One live provider title at one observation time; this does not certify provider uptime.",
+      "Fallback check injects a direct-HLS network failure; embed progress is not recorded as native resume."
+    ],
+    "finishedAt": "2026-12-03T10:43:50.446Z"
+  },
+  "finalVerification": {
+    "verifiedAt": "2026-12-03T11:35:59.964062+00:00",
+    "scope": "final read-only verification; completed deployment, smoke and restore stages were not rerun",
+    "httpObservation": {
+      "successfulChecks": 7,
+      "paths": [
+        "/nginx-health",
+        "/health/ready (four probes through both API replicas)",
+        "/v1/media?limit=1 (nonempty)",
+        "/"
+      ],
+      "readiness": {
+        "status": "ready",
+        "db": "connected"
+      },
+      "observedDuring": "continuation before final report serialization"
+    },
+    "containerObservation": {
+      "services": 14,
+      "running": 12,
+      "healthyWhereConfigured": true,
+      "successfulOneShotServices": ["migrate", "createbuckets"]
+    },
+    "migrationObservation": {
+      "journalEntries": 16,
+      "latestTag": "0015_recommendation_retention",
+      "latestHashMatchesSource": true
+    },
+    "outboxObservation": {
+      "pending": 0,
+      "processing": 0
+    },
+    "kafkaObservation": {
+      "group": "streamflow-staging-analytics",
+      "partitions": [
+        {
+          "partition": 0,
+          "currentOffset": 13,
+          "logEndOffset": 13,
+          "lag": 0
+        },
+        {
+          "partition": 1,
+          "currentOffset": 13,
+          "logEndOffset": 13,
+          "lag": 0
+        },
+        {
+          "partition": 2,
+          "currentOffset": null,
+          "logEndOffset": 0,
+          "lag": null
+        }
+      ],
+      "emptyPartitionNote": "Partition 2 has no records or committed offset; Kafka reports dash rather than a numeric lag. Both nonempty partitions are caught up."
+    },
+    "sourceTreeCleanAtVerification": true,
+    "prometheusTargets": [
+      {
+        "instance": "api-1:3000",
+        "health": "up",
+        "lastError": ""
+      },
+      {
+        "instance": "api-2:3000",
+        "health": "up",
+        "lastError": ""
+      }
+    ],
+    "metricsCollectors": [
+      "metrics_collection_success{collector=\"postgres\"} 1",
+      "metrics_collection_success{collector=\"media_tasks\"} 1",
+      "metrics_collection_success{collector=\"outbox\"} 1"
+    ],
+    "loadStack": {
+      "unchangedContainers": 15,
+      "changedContainers": 0
+    },
+    "restore": {
+      "remainingContainers": 0,
+      "retainedVolumes": [
+        "streamflow-staging-restore_kafka",
+        "streamflow-staging-restore_minio",
+        "streamflow-staging-restore_postgres",
+        "streamflow-staging-restore_prometheus",
+        "streamflow-staging-restore_redis"
+      ]
+    },
+    "success": true
+  },
+  "limits": [
+    "Original API smoke retains three skips; separate provider and recovery checks cover only their stated scopes.",
+    "Recommendations remain disabled; no real-user pilot or mature D+7 effect.",
+    "Creator seven/thirty-day windows remain incomplete; starts are not watch time.",
+    "Rollout observation is short and does not establish capacity or a sustained SLO window.",
+    "Final private-original sweep was not awaited; one private original remained at the saved restore-removal check.",
+    "No CDN purge, remote/public deployment, Kubernetes HPA or binary rollback exercise.",
+    "No complete-service RTO or recoverable-write/RPO measurement, off-site backup scheduling or WAL recovery verification."
+  ],
+  "rawEvidenceLocation": "~/.local/share/streamflow-staging/evidence (outside Git)",
+  "rawArtifactFingerprints": [
+    {
+      "path": "api-smoke.json",
+      "bytes": 16710,
+      "sha256": "eea9e50325f0d67646d5703fc21181bede8961efdcf2f007c9e385f59637af8a"
+    },
+    {
+      "path": "api-smoke.log",
+      "bytes": 1028,
+      "sha256": "060a1df48dc85f6334dc306b5574f7dc09c0eee0e0c14fa9788a656926490fa0"
+    },
+    {
+      "path": "browser/report.json",
+      "bytes": 5829,
+      "sha256": "b1645b826330e864e3b9505f41d76e6ff4540ff66aaf60b59f6f6eb991e7beb7"
+    },
+    {
+      "path": "browser-smoke.log",
+      "bytes": 445,
+      "sha256": "77383386dda479c7c99824e45245203b2ba4c850e066e135417e5104fbdf12bf"
+    },
+    {
+      "path": "rolling-rollout.json",
+      "bytes": 7713,
+      "sha256": "92b953c4b1f2932b37be4cf6c8c5712604467161acdcc389a145b43b78f3d814"
+    },
+    {
+      "path": "database-backup.json",
+      "bytes": 5095,
+      "sha256": "f15008d918589af1744257ba93042af731fb3b874cf294755351768bbcf84cdb"
+    },
+    {
+      "path": "database-restore.json",
+      "bytes": 3304,
+      "sha256": "25731c4e2ef37b95ba9a25ed5a08fcc2075983ca913653e290b3dd32842211e7"
+    },
+    {
+      "path": "buckets-backup.json",
+      "bytes": 272,
+      "sha256": "39f1573373b41d75a4a69ac4d6964eaba31a979565ef7dde261bb02d09b16346"
+    },
+    {
+      "path": "buckets-restore.json",
+      "bytes": 273,
+      "sha256": "2793f86d787dd9aefd7d39041d281d8b291dcb69e72f7cc28718f252ca748015"
+    },
+    {
+      "path": "restored-fixture-smoke.json",
+      "bytes": 284,
+      "sha256": "9bf02367b393639834ad68b8f0d2d2a4545a6b44f88d46d9385d821d7cada121"
+    },
+    {
+      "path": "restore-api-smoke.json",
+      "bytes": 16705,
+      "sha256": "f5615f9bd3dcce1a9051a393dac5906ed2d4a4fa2f7076734fefe5c7a26c7d39"
+    },
+    {
+      "path": "restore-removal-smoke.json",
+      "bytes": 552,
+      "sha256": "d985657c6909d53924adca47b49821850aa46f565832c4dd8655c252da3fa9e8"
+    },
+    {
+      "path": "kkphim-staging-smoke.json",
+      "bytes": 730,
+      "sha256": "c9fb109699fe316de2e309e63d03828b42d6c1b6ae036b4177d1705c523f99ce"
+    },
+    {
+      "path": "load-stack-preserved.json",
+      "bytes": 102,
+      "sha256": "adc43844bd6f256ed30e04bbc1a85fed58e29be43b35615461e2d7e31d4b294c"
+    },
+    {
+      "path": "final-verification.json",
+      "bytes": 3735,
+      "sha256": "ed2a06a6c23a14a6c9e72a379b613ec6d9ce46a306ede71b7ecd89da789ea91b"
+    }
+  ]
+}
