@@ -1,0 +1,300 @@
+# Standalone local staging; invoke with -p streamflow-staging and a private env file.
+# Use immutable application/web image tags, and roll API replicas one at a time.
+name: streamflow-staging
+
+x-app-environment: &app-environment
+  NODE_ENV: production
+  DATABASE_URL: postgres://streamflow:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@postgres:5432/streamflow_staging
+  REDIS_URL: redis://:${REDIS_PASSWORD:?REDIS_PASSWORD must be set}@redis:6379
+  KAFKA_BROKERS: kafka:9092
+  KAFKA_PLAYBACK_TOPIC: media-playback-events
+  KAFKA_CONSUMER_GROUP: streamflow-staging-analytics
+  MEDIA_TASK_QUEUE_NAME: media-task-queue
+  TRANSCODE_QUEUE_NAME: media-transcode-queue
+
+x-storage-environment: &storage-environment
+  STORAGE_PROVIDER: minio
+  STORAGE_ENDPOINT: http://minio:9000
+  STORAGE_PUBLIC_ENDPOINT: ${STREAMFLOW_STAGING_MEDIA_ORIGIN:-https://127.0.0.1:19443}
+  STORAGE_PUBLIC_URL: ${STREAMFLOW_STAGING_MEDIA_ORIGIN:-https://127.0.0.1:19443}/streamflow-staging
+  STORAGE_BUCKET_NAME: streamflow-staging
+  STORAGE_PRIVATE_BUCKET_NAME: streamflow-staging-private
+  STORAGE_ACCESS_KEY_ID: ${MINIO_ROOT_USER:?MINIO_ROOT_USER must be set}
+  STORAGE_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD must be set}
+
+x-app-dependencies: &app-dependencies
+  migrate:
+    condition: service_completed_successfully
+  createbuckets:
+    condition: service_completed_successfully
+  redis:
+    condition: service_healthy
+  kafka:
+    condition: service_healthy
+
+x-application: &application
+  image: ${STREAMFLOW_APP_IMAGE:?STREAMFLOW_APP_IMAGE must be an immutable application image}
+  init: true
+  restart: unless-stopped
+  depends_on: *app-dependencies
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+x-api: &api
+  <<: *application
+  mem_limit: 384m
+  cpus: 0.5
+  environment:
+    <<: [*app-environment, *storage-environment]
+    NODE_OPTIONS: --max-old-space-size=256
+    HOST: 0.0.0.0
+    PORT: "3000"
+    JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+    API_PUBLIC_ORIGIN: ${STREAMFLOW_STAGING_ORIGIN:-https://127.0.0.1:18443}
+    CORS_ORIGINS: ${STREAMFLOW_STAGING_ORIGIN:-https://127.0.0.1:18443}
+    API_RATE_LIMIT_MAX: ${API_RATE_LIMIT_MAX:-20000}
+    TRENDING_ENABLED: ${TRENDING_ENABLED:-true}
+    TRENDING_MAX_LAG_SECONDS: ${TRENDING_MAX_LAG_SECONDS:-60}
+    RECOMMENDATIONS_ENABLED: ${RECOMMENDATIONS_ENABLED:-false}
+    RECOMMENDATIONS_ROLLOUT_PERCENT: ${RECOMMENDATIONS_ROLLOUT_PERCENT:-10}
+    RECOMMENDATIONS_EXPERIMENT_VERSION: ${RECOMMENDATIONS_EXPERIMENT_VERSION:-staging-v1}
+  healthcheck:
+    test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/health/ready"]
+    interval: 5s
+    timeout: 3s
+    retries: 12
+    start_period: 20s
+
+services:
+  nginx:
+    image: nginx:1.25-alpine
+    mem_limit: 96m
+    cpus: 0.25
+    ports:
+      - "127.0.0.1:${STREAMFLOW_STAGING_HTTPS_PORT:-18443}:443"
+      - "127.0.0.1:${STREAMFLOW_STAGING_MEDIA_PORT:-19443}:9443"
+    volumes:
+      - ../nginx/staging.conf:/etc/nginx/nginx.conf:ro
+      - ../nginx/client-rate-limit.conf:/etc/nginx/streamflow-client-rate.conf:ro
+      - ${STREAMFLOW_TLS_DIR:?STREAMFLOW_TLS_DIR must contain server.crt and server.key}:/etc/nginx/tls:ro
+    depends_on:
+      api-1:
+        condition: service_healthy
+      api-2:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--no-check-certificate", "--spider", "https://127.0.0.1/nginx-health"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+    restart: unless-stopped
+
+  api-1:
+    <<: *api
+
+  api-2:
+    <<: *api
+
+  web:
+    image: ${STREAMFLOW_WEB_IMAGE:?STREAMFLOW_WEB_IMAGE must be an immutable web image}
+    build:
+      context: ../..
+      dockerfile: infra/docker/web.Dockerfile
+      args:
+        NEXT_PUBLIC_API_BASE_URL: ${STREAMFLOW_STAGING_ORIGIN:-https://127.0.0.1:18443}
+    init: true
+    mem_limit: 384m
+    cpus: 0.5
+    environment:
+      NODE_ENV: production
+      NODE_OPTIONS: --max-old-space-size=256
+      NEXT_PUBLIC_API_BASE_URL: ${STREAMFLOW_STAGING_ORIGIN:-https://127.0.0.1:18443}
+      SERVER_API_BASE_URL: http://api-1:3000
+    depends_on:
+      api-1:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    restart: unless-stopped
+
+  media-worker:
+    <<: *application
+    command: ["node", "backend/apps/media-worker/dist/index.js"]
+    mem_limit: 768m
+    cpus: 1
+    environment:
+      <<: [*app-environment, *storage-environment]
+      NODE_OPTIONS: --max-old-space-size=384
+      TRANSCODE_CONCURRENCY: "1"
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set}
+
+  event-relay:
+    <<: *application
+    command: ["node", "backend/apps/event-relay/dist/index.js"]
+    mem_limit: 256m
+    cpus: 0.25
+    environment:
+      <<: *app-environment
+      NODE_OPTIONS: --max-old-space-size=160
+
+  analytics-consumer:
+    <<: *application
+    command: ["node", "backend/apps/analytics-consumer/dist/index.js"]
+    mem_limit: 256m
+    cpus: 0.25
+    environment:
+      <<: *app-environment
+      NODE_OPTIONS: --max-old-space-size=160
+
+  migrate:
+    image: ${STREAMFLOW_APP_IMAGE:?STREAMFLOW_APP_IMAGE must be an immutable application image}
+    command: ["node", "backend/packages/database/dist/src/migrate.js"]
+    mem_limit: 384m
+    cpus: 0.5
+    environment:
+      DATABASE_URL: postgres://streamflow:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@postgres:5432/streamflow_staging
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  postgres:
+    image: postgres:16-alpine
+    mem_limit: 384m
+    cpus: 0.5
+    environment:
+      POSTGRES_USER: streamflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
+      POSTGRES_DB: streamflow_staging
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "streamflow", "-d", "streamflow_staging"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    mem_limit: 192m
+    cpus: 0.25
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
+    entrypoint: ["/bin/sh", "-ec"]
+    command: ['exec redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"']
+    volumes:
+      - redis:/data
+    healthcheck:
+      test: ["CMD-SHELL", 'redis-cli --no-auth-warning -a "$$REDIS_PASSWORD" ping | grep -q PONG']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  kafka:
+    image: apache/kafka:3.7.0
+    mem_limit: 1024m
+    cpus: 1
+    environment:
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+      KAFKA_NUM_PARTITIONS: "3"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    healthcheck:
+      test: ["CMD", "/opt/kafka/bin/kafka-topics.sh", "--bootstrap-server", "kafka:9092", "--list"]
+      interval: 10s
+      timeout: 8s
+      retries: 12
+      start_period: 20s
+    volumes:
+      - kafka:/var/lib/kafka/data
+    restart: unless-stopped
+
+  minio:
+    image: streamflow-staging-storage:local
+    build:
+      context: ../docker
+      dockerfile: demo-storage.Dockerfile
+    command: ["minio", "server", "/data"]
+    mem_limit: 384m
+    cpus: 0.5
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?MINIO_ROOT_USER must be set}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD must be set}
+      MINIO_API_CORS_ALLOW_ORIGIN: ${STREAMFLOW_STAGING_ORIGIN:-https://127.0.0.1:18443}
+    volumes:
+      - minio:/data
+    healthcheck:
+      test: ["CMD", "/bin/sh", "-ec", 'mc alias set health http://127.0.0.1:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" >/dev/null && mc ready health']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  createbuckets:
+    image: streamflow-staging-storage:local
+    pull_policy: never
+    mem_limit: 128m
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?MINIO_ROOT_USER must be set}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD must be set}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        mc alias set staging http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD"
+        mc mb --ignore-existing staging/streamflow-staging
+        mc anonymous set none staging/streamflow-staging
+        mc anonymous set download staging/streamflow-staging/published
+        mc mb --ignore-existing staging/streamflow-staging-private
+        mc anonymous set none staging/streamflow-staging-private
+    depends_on:
+      minio:
+        condition: service_healthy
+    restart: "no"
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    command: ["--config.file=/etc/prometheus/stage-b.yml", "--storage.tsdb.path=/prometheus", "--storage.tsdb.retention.time=7d"]
+    mem_limit: 192m
+    cpus: 0.25
+    ports:
+      - "127.0.0.1:${STREAMFLOW_STAGING_METRICS_PORT:-19091}:9090"
+    volumes:
+      - ../monitoring/prometheus.stage-b.yml:/etc/prometheus/stage-b.yml:ro
+      - ../monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus:/prometheus
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9090/-/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    restart: unless-stopped
+
+volumes:
+  postgres:
+  redis:
+  kafka:
+  minio:
+  prometheus:

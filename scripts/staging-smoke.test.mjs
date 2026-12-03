@@ -1,0 +1,113 @@
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import test from "node:test";
+import {
+  firstHlsReference,
+  loopbackUrl,
+  parseStagingArgs,
+  runStagingSmoke,
+  writePrivateState,
+} from "./staging-smoke.mjs";
+
+const env = {
+  STREAMFLOW_SMOKE_ADMIN_EMAIL: "admin@example.test",
+  STREAMFLOW_SMOKE_ADMIN_PASSWORD: "private-admin-password-123",
+  STREAMFLOW_SMOKE_USER_PASSWORD: "private-user-password-123",
+};
+const args = ["--output=/tmp/staging-report.json", "--state-file=/tmp/staging-private.json"];
+
+test("all fetched object and API URLs stay on loopback, including playlist children", () => {
+  for (const url of [
+    "https://example.com/file",
+    "https://127.0.0.1.evil.test/file",
+    "https://user:secret@127.0.0.1/file",
+    "file:///tmp/private",
+    "https://127.0.0.1/file#fragment",
+    "//example.com/segment.ts",
+  ]) {
+    assert.throws(() => loopbackUrl(url, "https://127.0.0.1:19443/public/master.m3u8"));
+  }
+  assert.equal(
+    loopbackUrl("360p.m3u8", "https://127.0.0.1:19443/public/master.m3u8").href,
+    "https://127.0.0.1:19443/public/360p.m3u8",
+  );
+  assert.equal(loopbackUrl("http://[::1]:3000").hostname, "[::1]");
+  assert.equal(
+    loopbackUrl("https://localhost:19443/private?signature=opaque").search,
+    "?signature=opaque",
+  );
+});
+
+test("CLI rejects nonlocal targets, ambiguous output, and unsupported configuration", () => {
+  assert.equal(parseStagingArgs(args, env).apiBase, "https://127.0.0.1:18443");
+  for (const extra of [
+    "--api-base=https://example.com",
+    "--api-base=https://127.0.0.1?token=secret",
+    "--allow-nonlocal-target=true",
+    "--timeout-ms=0",
+  ])
+    assert.throws(() => parseStagingArgs([...args, extra], env));
+  assert.throws(() => parseStagingArgs([...args, args[0]], env));
+  assert.throws(() => parseStagingArgs(["--output=/tmp/same", "--state-file=/tmp/same"], env));
+  assert.throws(() => parseStagingArgs(args, {}));
+});
+
+test("private browser state replaces an existing public file with mode 0600", async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "staging-state-test-"));
+  try {
+    const filename = path.join(directory, "private.json");
+    await writeFile(filename, "old state", { mode: 0o644 });
+    await writePrivateState(filename, { first: { password: env.STREAMFLOW_SMOKE_USER_PASSWORD } });
+    assert.equal((await stat(filename)).mode & 0o777, 0o600);
+    assert.equal(
+      JSON.parse(await readFile(filename, "utf8")).first.password,
+      env.STREAMFLOW_SMOKE_USER_PASSWORD,
+    );
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("HLS graph rejects empty playlists instead of accepting a vacuous playback pass", () => {
+  assert.throws(() => firstHlsReference("#EXTM3U\n#EXT-X-ENDLIST\n"));
+  assert.throws(() => firstHlsReference("not an HLS playlist"));
+  assert.equal(
+    firstHlsReference("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\n360p.m3u8\n"),
+    "360p.m3u8",
+  );
+});
+
+test("failed readiness writes a sanitized failure report and makes no auth mutations", async () => {
+  const directory = await mkdtemp(path.join(tmpdir(), "staging-report-test-"));
+  const originalFetch = globalThis.fetch;
+  const originalLog = console.log;
+  const calls = [];
+  try {
+    globalThis.fetch = async (_url, config) => {
+      calls.push(config.method);
+      throw new Error(`Sensitive transport detail: ${env.STREAMFLOW_SMOKE_ADMIN_PASSWORD}`);
+    };
+    console.log = () => {};
+    const options = parseStagingArgs(
+      [
+        `--output=${path.join(directory, "report.json")}`,
+        `--state-file=${path.join(directory, "state.json")}`,
+      ],
+      env,
+    );
+    const report = await runStagingSmoke(options);
+    const serialized = await readFile(options.output, "utf8");
+    assert.equal(report.success, false);
+    assert.equal(report.counts.fail, 1);
+    assert.deepEqual(calls, ["GET"]);
+    assert.ok(!serialized.includes(env.STREAMFLOW_SMOKE_ADMIN_PASSWORD));
+    assert.ok(!serialized.includes(env.STREAMFLOW_SMOKE_USER_PASSWORD));
+    assert.match(serialized, /could not be reached/);
+  } finally {
+    globalThis.fetch = originalFetch;
+    console.log = originalLog;
+    await rm(directory, { recursive: true, force: true });
+  }
+});

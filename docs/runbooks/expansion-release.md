@@ -1,5 +1,10 @@
 # Local expansion acceptance and future release
 
+For a new isolated deployment on the current machine, use the
+[standalone local staging procedure](local-staging.md). It includes the web,
+event pipeline, HTTPS gateway and dedicated deployed-service smoke. It is
+separate from both the browser demo and the existing Stage B load stack.
+
 The original P0–P2 expansion acceptance covered migrations through `0014`. The follow-on seven-day retention implementation is now included in local acceptance through migration `0015`, using synthetic accounts and UTC timestamps. Remote staging deployment, public traffic and a real-user recommendation cohort remain future work. The later sections preserve their concrete release procedure without requiring remote access for local completion. [Expansion roadmap](../streamflow-expansion-roadmap.md) · [P0 evidence and limitations](../experiments/014-p0-staging-capacity.md) · [Recommendation behavior](homepage-recommendations.md)
 
 Hosted verification subsequently completed: [CI run 46254226320](https://github.com/nhonhoa2007/StreamFlow/actions/runs/46254226320) succeeded for `6b87e9664c47ad2900a811075c8165d5a43a0d2a` with zero annotations. This records application verification for that revision. Target-environment acceptance and real-user cohorts remain deferred. No new capacity run was performed; the highest measured load remains 1,000 simulated HTTP viewers for sixty minutes on 2026-11-19.
