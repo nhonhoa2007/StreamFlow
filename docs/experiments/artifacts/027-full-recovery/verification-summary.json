@@ -1,0 +1,205 @@
+{
+  "date": "2026-12-03",
+  "scope": "single isolated local Docker-host backup and full-service restore drill using StreamFlow staging data and synthetic acceptance fixtures",
+  "recoveryPoint": {
+    "databaseSnapshotStartedAtUtc": "2026-12-03T14:18:41.596943131Z",
+    "databaseServerVersion": "16.15",
+    "databaseDumpBytes": 109568,
+    "databaseDumpSha256": "10017fc69fb98e290935b3a5dfa87641afe4901bff937ec5c89861849acff4d6",
+    "bucketSnapshotFinishedAtUtc": "2026-12-03T14:18:43.090Z",
+    "buckets": [
+      {
+        "name": "streamflow-staging",
+        "objects": 44,
+        "bytes": 13630676
+      },
+      {
+        "name": "streamflow-staging-private",
+        "objects": 48,
+        "bytes": 21123776
+      }
+    ],
+    "incidentDeclaredAtUtc": "2026-12-03T14:39:42.133754567Z",
+    "snapshotAgeAtIncidentMs": 1260537,
+    "targetRpoMs": 3600000,
+    "backupCaptureFinishedAtUtc": "2026-12-03T14:18:43.105553769Z",
+    "measurementType": "database capture-start age; snapshot-age proxy, not latest recoverable write or measured data loss",
+    "sampleSnapshotAgeWithinTarget": true,
+    "latestRecoverableWriteMeasured": false,
+    "measuredRpoMs": null,
+    "rpoTargetVerified": false
+  },
+  "recovery": {
+    "startedAtUtc": "2026-12-03T14:39:42.133754567Z",
+    "fullServiceUsableAtUtc": "2026-12-03T14:41:40.669880634Z",
+    "elapsedMs": 118536,
+    "targetRtoMs": 1800000,
+    "sampleRtoMet": true,
+    "replacementStackServices": 12,
+    "postgresImageVersion": "16.15",
+    "restoredObjectChecksumsVerified": 92,
+    "apiSmoke": {
+      "pass": 17,
+      "fail": 0,
+      "skip": 3
+    },
+    "apiSmokeSuccess": true,
+    "browser": {
+      "expected": 2,
+      "skipped": 0,
+      "unexpected": 0,
+      "flaky": 0,
+      "duration": 9160.344000000001
+    },
+    "measurementScope": "prepared same-host replacement stack, through successful API and browser acceptance",
+    "excludedPreparation": [
+      "Docker host provisioning",
+      "application image acquisition/build",
+      "operator configuration"
+    ],
+    "restoreStackStoppedAtUtc": "2026-12-03T14:52:05.244542863Z",
+    "containersAndNetworkRemoved": true,
+    "retainedRestoreVolumes": 5,
+    "applicationRelease": "c9b36ebdc71f0d07bd2a4c0924dd4eaf4cf2133f",
+    "applicationImageReference": "streamflow-staging-app:c9b36ebdc71f",
+    "webImageReference": "streamflow-dr-web:c9b36eb-18454",
+    "immutableImageDigestsRecorded": false
+  },
+  "limits": [
+    "Single local same-host drill; Docker host, application images and operator configuration were prepared before the simulated incident.",
+    "The 21-minute value is database capture-start age at incident declaration. No latest-recoverable-write marker or actual data-loss measurement was checked, so it does not verify the RPO target.",
+    "Database dump and bucket copies were captured sequentially while source services remained active; no atomic cross-store recovery point, complete database table-by-table comparison or application replay from fresh Redis/Kafka volumes was verified by this report.",
+    "PostgreSQL WAL archiving, scheduled backup jobs, off-site storage, encryption-at-rest policy and recurring recovery objectives were not configured or verified.",
+    "This report does not establish remote/public deployment recovery, host-loss recovery, full-service disaster recovery at another site, or sustained SLO compliance.",
+    "Saved container comparisons cover 12 staging and 10 Stage B load containers before cleanup; source health after cleanup was not captured by those comparisons.",
+    "API smoke preserved its three documented skips, including the combined backup-restore/Kubernetes-HPA category; this separate drill covered only the backup/restore portion."
+  ],
+  "protectedEvidenceDirectory": "/home/nhonhoa/.local/share/streamflow-staging/evidence/fullstack-recovery-drill-20261203",
+  "protectedBackupDirectory": "/home/nhonhoa/.local/share/streamflow-staging/backups/full-recovery-20261203T141841Z",
+  "protectedArtifacts": [
+    {
+      "name": "recovery-timing.txt",
+      "bytes": 435,
+      "sha256": "437069d63c923334fc791612475999804ce3c07eced65c344fcf4f4932a3c6d6"
+    },
+    {
+      "name": "infrastructure-start.log",
+      "bytes": 1863,
+      "sha256": "0841dfe450c216c266a27bbef597b788e0d00aa1ebde527ce44b008bbf3cef7a"
+    },
+    {
+      "name": "object-restore.log",
+      "bytes": 211,
+      "sha256": "e50c98f3588e19cb6dc573a5f8168f1144b32e41bd12dc06ad1dc816cb884d9b"
+    },
+    {
+      "name": "fullstack-start.log",
+      "bytes": 5342,
+      "sha256": "4b0c0cee6a30697c8595c102bec82b67f9ed2852e0ab75784fc45f0598918b51"
+    },
+    {
+      "name": "fullstack-ps.json",
+      "bytes": 20508,
+      "sha256": "e8c507c86267114230b75ff171406f0b06cecdacd5282ebcb9bf73b91a5509f0"
+    },
+    {
+      "name": "api-smoke.json",
+      "bytes": 16717,
+      "sha256": "657b935778375c44050cddef89a2a48383d2504a233498a530248b5c351f66b3"
+    },
+    {
+      "name": "api-smoke.log",
+      "bytes": 1028,
+      "sha256": "060a1df48dc85f6334dc306b5574f7dc09c0eee0e0c14fa9788a656926490fa0"
+    },
+    {
+      "name": "browser/report.json",
+      "bytes": 5931,
+      "sha256": "461f3805583e67c25bde745bb8197186963203866e1fbd14e2bb9efda95c615b"
+    },
+    {
+      "name": "browser-smoke.log",
+      "bytes": 446,
+      "sha256": "189fbcb22162f09990401f644a1cd653cbac08214b788111e81210657f0804ea"
+    },
+    {
+      "name": "source-container-comparison.json",
+      "bytes": 88,
+      "sha256": "12c38724aa2609be814f9af2bcd4592cbc078a15c7c42fa59196f0155bd55a30"
+    },
+    {
+      "name": "current-staging-wal-settings.txt",
+      "bytes": 41,
+      "sha256": "c1ce222a58e71ef1510db88b82d68a1d23f6fada24dca25bcee699f6cd8af0f6"
+    },
+    {
+      "name": "restore-stack-shutdown.log",
+      "bytes": 3383,
+      "sha256": "88e682542629e4099861ef46bdff9a9fa7c127be2eee3ff58236e20624f0a962"
+    },
+    {
+      "name": "objects-restored.json",
+      "bytes": 295,
+      "sha256": "cbd3f7284c6715cd1fc059cbcf9ecbaa7ff34e7c7d9eb03bf3d9e3f1d418d0ef"
+    },
+    {
+      "name": "preexisting-containers.txt",
+      "bytes": 1998,
+      "sha256": "d85f0b6f43314ad8118a78bd1f339ee2f2fde4deac4d0b175c1e7b637dfe10ee"
+    },
+    {
+      "name": "source-containers-before-shutdown.txt",
+      "bytes": 3204,
+      "sha256": "fb650d2477bfddc8d2403e28ed8ca5e470d7947d44d4be61484c108795f9898a"
+    },
+    {
+      "name": "source-containers-after-drill.txt",
+      "bytes": 2554,
+      "sha256": "ca7ee2d6585d98f065c1a108aa819cf2d158a503f24db2a912ba8ba046cee23e"
+    },
+    {
+      "name": "fullstack-final-ps.ndjson",
+      "bytes": 18107,
+      "sha256": "dd3f981b69131b0407c343e2c5412d58d6a7c3e6c478a3b1cc0ea8f50ead278c"
+    }
+  ],
+  "sourceEnvironment": {
+    "preexistingContainers": 22,
+    "changedOrMissing": [],
+    "postgresWalLevel": "replica",
+    "archiveMode": "off",
+    "archiveTimeoutSeconds": 0,
+    "archiveCommand": "(disabled)",
+    "scheduledBackupsConfigured": false,
+    "offsiteCopiesConfigured": false,
+    "preservedContainerIdentitiesAndImageReferences": 22,
+    "preexistingContainersByProject": {
+      "streamflow-staging": 12,
+      "streamflow-stage-b-load": 10
+    },
+    "comparisonStage": "after acceptance, before isolated project cleanup",
+    "sourceHealthAfterCleanupVerified": false
+  },
+  "protectedCaptureEvidenceDirectory": "/home/nhonhoa/.local/share/streamflow-staging/evidence/full-recovery-20261203T141841Z",
+  "protectedCaptureArtifacts": [
+    {
+      "name": "source-snapshot.txt",
+      "bytes": 168,
+      "sha256": "e4493fbc8f7ed7e1de5ea54689af0b55120be930a0410c45f9f1f04f835e3157"
+    }
+  ],
+  "protectedBackupMetadata": [
+    {
+      "name": "evidence/buckets-backup.json",
+      "bytes": 274,
+      "sha256": "fe63ec45cf2ca43081338f4c2c8a7f09f474d7db528ea99de919c9538d9b2faa"
+    }
+  ],
+  "continuationVerification": {
+    "date": "2026-12-04",
+    "scope": "retained artifact hashes, timestamp arithmetic, report contents and documentation links; no restore rerun",
+    "browserEvidenceDirectoryModeCorrectedFrom": "0600",
+    "browserEvidenceDirectoryModeCorrectedTo": "0700",
+    "durationRounding": "nearest millisecond"
+  }
+}

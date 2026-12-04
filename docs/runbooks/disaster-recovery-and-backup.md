@@ -3,7 +3,7 @@
 - **Target Systems:** PostgreSQL Primary Cluster, MinIO/S3 Media Storage, Redis State
 - **Target Objectives:** RPO < 1 Hour | RTO < 30 Minutes
 - **Author:** StreamFlow SRE & Data Reliability Team
-- **Status:** Recovery procedure. Backup scheduling and off-site copies require deployment verification.
+- **Status:** Recovery procedure. A same-host PostgreSQL 16 / full-service restore sample on 2026-12-03 recorded a 21-minute snapshot-age proxy and a 118.536-second RTO. Recoverable-write RPO, recurring scheduling, WAL archiving and off-site copies still require deployment configuration and verification. See [Experiment 027](../experiments/027-full-service-recovery-rpo-rto.md).
 
 ---
 

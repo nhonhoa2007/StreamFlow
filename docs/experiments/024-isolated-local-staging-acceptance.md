@@ -110,8 +110,9 @@ and scope limits of this original record remain historical.
 
 The temporary restore containers/network were removed without `-v`; all five
 restore volumes and the backups remain. The main staging stays running. The
-**7.17 s** measurement covers database restore only: no complete-service RTO or
-recoverable-write/RPO measurement was captured. These local copies do not
+**7.17 s** measurement covers database restore only. A later same-host
+full-service recovery measurement is recorded in
+[Experiment 027](027-full-service-recovery-rpo-rto.md); these local copies do not
 establish off-site backup scheduling or WAL recovery.
 
 ## Continuation verification and evidence
