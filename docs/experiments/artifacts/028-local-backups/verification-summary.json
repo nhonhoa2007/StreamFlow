@@ -1,0 +1,321 @@
+{
+  "version": 1,
+  "date": "2026-12-04",
+  "scope": "local automatic backups and WAL for isolated staging on the same Docker host; off-site deferred by user",
+  "baselineCommit": "43b3a17614629d03a42cc91a8b216a098589d93b",
+  "target": {
+    "dockerContext": "default",
+    "composeProject": "streamflow-staging",
+    "postgresVersion": "16.15",
+    "backupRoot": "/home/nhonhoa/.local/share/streamflow-staging/backups/automated",
+    "postgresDataVolumePreserved": true,
+    "postgresImagePreserved": true
+  },
+  "schedule": {
+    "timezone": "UTC",
+    "database": "daily 00:00",
+    "objectBuckets": "every hour :00 and :30",
+    "persistentTimers": true,
+    "lingerEnabled": true,
+    "databaseSetsRetained": 7,
+    "objectSnapshotsRetained": 48,
+    "walArchiveTimeoutSeconds": 300,
+    "walRetention": "earliest required segment across retained verified physical bases; history preserved",
+    "mutatingJobsSerialized": true,
+    "failureRetrySeconds": 300,
+    "maxStartsPerDatabaseDay": 3,
+    "maxStartsPerObjectHalfHour": 3
+  },
+  "prechangeSafetyDump": {
+    "bytes": 109568,
+    "sha256": "ec4fe54d1de8232a274f1c02a0c0b477de7b91a61fd47dc0d0938836430ae212",
+    "catalogVerified": true
+  },
+  "walObservation": {
+    "archiveMode": "on",
+    "archiveTimeout": "5min",
+    "archivedCount": 8,
+    "lastArchivedWal": "000000010000000000000006",
+    "lastArchivedTime": "2026-12-04T01:17:59.5306+00:00",
+    "failedCount": 0,
+    "lastFailedTime": null
+  },
+  "firstDatabaseBackup": {
+    "kind": "streamflow-local-database-backup",
+    "complete": true,
+    "completedAt": "2026-12-04T01:13:08.130Z",
+    "database": {
+      "id": "20261204T011305Z",
+      "action": "create",
+      "completedAt": "2026-12-04T01:13:07Z",
+      "startWalFile": "000000010000000000000002",
+      "systemIdentifier": "7715022979978461218",
+      "retainedSets": 1,
+      "prunedSets": 0,
+      "oldestRetainedWal": "000000010000000000000002"
+    }
+  },
+  "latestDatabaseServiceBackup": {
+    "kind": "streamflow-local-database-backup",
+    "complete": true,
+    "completedAt": "2026-12-04T01:17:52.554Z",
+    "database": {
+      "id": "20261204T011750Z",
+      "action": "create",
+      "completedAt": "2026-12-04T01:17:52Z",
+      "startWalFile": "000000010000000000000005",
+      "systemIdentifier": "7715022979978461218",
+      "retainedSets": 2,
+      "prunedSets": 0,
+      "oldestRetainedWal": "000000010000000000000002"
+    }
+  },
+  "objectSnapshotVerification": {
+    "snapshotId": "20261204T011752Z",
+    "verifiedObjects": 92,
+    "allMatch": true,
+    "manifestSha256": "e22f272c209a7d4fc447e5525bfcf65ae15aeb7ee847719d637c9328cab4d8c8"
+  },
+  "objectSnapshotBytes": 34754452,
+  "isolatedSyntheticPitr": {
+    "postgresVersion": "16.15",
+    "postBaseCommittedWriteRecovered": true,
+    "postTargetCommittedWriteAbsent": true,
+    "retentionKeptSets": 2,
+    "retentionPrunedSets": 1,
+    "fixtureCleanupConfirmed": true
+  },
+  "deploymentVerification": {
+    "verifiedAt": "2026-12-04T01:19:35.532477+00:00",
+    "preexistingContainers": 29,
+    "unchangedNonPostgresContainers": 28,
+    "unchangedLoadProjectContainers": 15,
+    "postgresImagePreserved": true,
+    "postgresDataVolumePreserved": true,
+    "postgresHealthy": true,
+    "protectedEnvironmentUnchanged": true,
+    "health": {
+      "api-1": 200,
+      "api-2": 200,
+      "httpsWeb": 200
+    },
+    "wal": {
+      "archiveMode": "on",
+      "archiveTimeout": "5min",
+      "archivedCount": 8,
+      "lastArchivedWal": "000000010000000000000006",
+      "lastArchivedTime": "2026-12-04T01:17:59.5306+00:00",
+      "failedCount": 0,
+      "lastFailedTime": null
+    }
+  },
+  "timerVerification": {
+    "streamflow-local-database-backup.timer": {
+      "Id": "streamflow-local-database-backup.timer",
+      "LoadState": "loaded",
+      "ActiveState": "active",
+      "SubState": "waiting",
+      "UnitFileState": "enabled",
+      "StartLimitIntervalUSec": "10s",
+      "StartLimitBurst": "5",
+      "NextElapseUSecRealtime": "Sat 2026-12-05 07:00:00 +07",
+      "LastTriggerUSec": "",
+      "Result": "success"
+    },
+    "streamflow-local-object-backup.timer": {
+      "Id": "streamflow-local-object-backup.timer",
+      "LoadState": "loaded",
+      "ActiveState": "active",
+      "SubState": "waiting",
+      "UnitFileState": "enabled",
+      "StartLimitIntervalUSec": "10s",
+      "StartLimitBurst": "5",
+      "NextElapseUSecRealtime": "Fri 2026-12-04 08:30:00 +07",
+      "LastTriggerUSec": "",
+      "Result": "success"
+    },
+    "streamflow-local-database-backup.service": {
+      "Id": "streamflow-local-database-backup.service",
+      "LoadState": "loaded",
+      "ActiveState": "inactive",
+      "SubState": "dead",
+      "UnitFileState": "static",
+      "StartLimitIntervalUSec": "1d",
+      "StartLimitBurst": "3",
+      "Result": "success",
+      "ExecMainStartTimestamp": "Fri 2026-12-04 08:17:50 +07",
+      "ExecMainExitTimestamp": "Fri 2026-12-04 08:17:52 +07",
+      "ExecMainStatus": "0"
+    },
+    "streamflow-local-object-backup.service": {
+      "Id": "streamflow-local-object-backup.service",
+      "LoadState": "loaded",
+      "ActiveState": "inactive",
+      "SubState": "dead",
+      "UnitFileState": "static",
+      "StartLimitIntervalUSec": "30min",
+      "StartLimitBurst": "3",
+      "Result": "success",
+      "ExecMainStartTimestamp": "Fri 2026-12-04 08:17:52 +07",
+      "ExecMainExitTimestamp": "Fri 2026-12-04 08:17:53 +07",
+      "ExecMainStatus": "0"
+    },
+    "linger": "Linger=yes",
+    "verificationTrigger": {
+      "type": "transient timer, OnActiveSec=5s, sequential systemctl starts",
+      "transientUnit": "streamflow-local-backup-verification-20261204",
+      "transientUnitRetained": false,
+      "permanentCalendarCycleObserved": false
+    },
+    "transientTimerJournal": [
+      {
+        "__REALTIME_TIMESTAMP": "1796347065353531",
+        "MESSAGE": "Started [systemd-run] /bin/sh -ec \"systemctl --user start streamflow-local-database-backup.service; systemctl --user start streamflow-local-object-backup.service\".",
+        "USER_UNIT": "streamflow-local-backup-verification-20261204.timer"
+      },
+      {
+        "__REALTIME_TIMESTAMP": "1796347070493569",
+        "MESSAGE": "Started [systemd-run] /bin/sh -ec \"systemctl --user start streamflow-local-database-backup.service; systemctl --user start streamflow-local-object-backup.service\".",
+        "USER_UNIT": "streamflow-local-backup-verification-20261204.service"
+      }
+    ]
+  },
+  "verification": {
+    "behaviorAndAcceptanceTestsPassed": 44,
+    "failed": 0,
+    "headlessSystemdUnitVerification": true,
+    "biomeCheck": "passed",
+    "actualPitrArtifact": "live-backup-restore.json"
+  },
+  "limits": [
+    "Local same-host storage only; off-site intentionally deferred.",
+    "No deployment-wide RPO or full-service RTO objective is certified by database fixture timings.",
+    "Logical dump catalog and physical backup checks are separate; both buckets are sequential copies, not an atomic cross-store snapshot.",
+    "Seven database sets and 48 object snapshots are count-based retention; manual runs count and history windows can differ.",
+    "Failure metadata/journal and timer state require operator monitoring; no external alert delivery or encryption-at-rest policy was configured.",
+    "Permanent calendar timers were enabled and validated, and both services passed a transient timer-triggered verification; a full daily calendar cycle was not observed."
+  ],
+  "protectedEvidenceDirectory": "/home/nhonhoa/.local/share/streamflow-staging/evidence/automatic-backup-20261204",
+  "protectedArtifacts": [
+    {
+      "name": "containers-before.json",
+      "bytes": 17085,
+      "sha256": "8f06a268dd1fa01e73b1d0b7b732d3c25cae812f1f115904d1bb06815e27e3e8"
+    },
+    {
+      "name": "deployment-verification.json",
+      "bytes": 635,
+      "sha256": "786e79ef2ef0dc1cc4b3407b698f4ade98de53372aba33fa3d6f37a03d8e7b02"
+    },
+    {
+      "name": "final-status.json",
+      "bytes": 1145,
+      "sha256": "2bc1aa622ca7fb743779ccc595230faa855134df69f0403a5ffed9ae9cdf746d"
+    },
+    {
+      "name": "first-database-backup.json",
+      "bytes": 423,
+      "sha256": "bd929bc224ad83dcc00b351d48584d904ea60ed71e855f12c1ccfc756c39975f"
+    },
+    {
+      "name": "first-status.json",
+      "bytes": 1147,
+      "sha256": "3095b25c635191673ec36dd2f110d2543302b3aef6239ae25b5c962029cbe811"
+    },
+    {
+      "name": "initialization.json",
+      "bytes": 130,
+      "sha256": "affa398adc9b5e858e137869a12220feb3171d94543b1e112e95527404a8e0ab"
+    },
+    {
+      "name": "live-backup-restore.json",
+      "bytes": 16856,
+      "sha256": "600a7367b382fefe66a424166fa99b0f0947d75628d6f942ad04461d5eb0750e"
+    },
+    {
+      "name": "object-checksum-verification.json",
+      "bytes": 172,
+      "sha256": "adf88c9a688987c591f3fc10a10e44724c4fb79b54c126719e75463efdd23535"
+    },
+    {
+      "name": "pitr-verification.json",
+      "bytes": 1959,
+      "sha256": "1727f5b84a07962a1680e562e3bce8aa852f7e235089085aa559ec8cbdcac77b"
+    },
+    {
+      "name": "postgres-reconfigure.log",
+      "bytes": 304,
+      "sha256": "50b0c3ac1afc4f0e93575dc5ff463c96f3336ab289a1b4694f271b6d0839dcce"
+    },
+    {
+      "name": "prechange-dump.json",
+      "bytes": 115,
+      "sha256": "a3cec4b5405c2e11c25d7550d15e9db8d334a8582f85c968672bfb99d53fcb39"
+    },
+    {
+      "name": "prechange-objects.json",
+      "bytes": 267,
+      "sha256": "307a92b7648573ec357a1fd80985dea091b82734ae4efa5108eea778fd312768"
+    },
+    {
+      "name": "staging-env-before.sha256",
+      "bytes": 65,
+      "sha256": "2bae44e57851c0bdbdb87364303e241c19b597ef9ca5f5addd9f749da6c18f52"
+    },
+    {
+      "name": "timer-verification.json",
+      "bytes": 2663,
+      "sha256": "7470b5fcf39a665ee9758e0cb1cecc0cc8be53e94effdba0de69a955464adc80"
+    }
+  ],
+  "codeFingerprints": [
+    {
+      "name": "scripts/local-backup.mjs",
+      "bytes": 15989,
+      "sha256": "170cf0f7314b21cc9819f74ace5d58e9f5c28101c724d3be1bb5034453d1ded2"
+    },
+    {
+      "name": "scripts/local-staging.sh",
+      "bytes": 4921,
+      "sha256": "cf32ad26224350a7e3dbdb6097e3d206072639bd87aaf4ae59f51e366998f25a"
+    },
+    {
+      "name": "infra/postgres/archive-wal.sh",
+      "bytes": 2194,
+      "sha256": "60d459b40dcb90e38900020369cb77141bcdd3e2c23646bcc5f6eb5569393682"
+    },
+    {
+      "name": "infra/postgres/local-backup.sh",
+      "bytes": 8436,
+      "sha256": "6fbc439ecd48938621a086d0d43185fce7a12e50757aff998756a7be7de22071"
+    },
+    {
+      "name": "infra/compose/compose.staging.backup.yaml",
+      "bytes": 660,
+      "sha256": "6368171c00e5c70022da771518862f9c9cc0137bc5ba6ff2b52858d27c2cb1aa"
+    }
+  ],
+  "actualSourceBackupRestore": {
+    "startedAt": "2026-12-04T01:17:58.388Z",
+    "finishedAt": "2026-12-04T01:18:01.317Z",
+    "backupSetId": "20261204T011305Z",
+    "sourceVersion": "postgres (PostgreSQL) 16.15",
+    "originalPhysicalBaseVerified": true,
+    "restorePointName": "streamflow_local_verify_d2b5d4acd27a0f",
+    "targetWal": "000000010000000000000006",
+    "targetWalArchiveVerified": true,
+    "archiveWaitDurationMs": 601,
+    "sourceAggregatesStable": true,
+    "allPublicTablesMatchStableSource": true,
+    "recoveryToPromotionDurationMs": 748,
+    "totalVerificationDurationMs": 2929,
+    "targetNetworkMode": "none",
+    "targetBackupBindReadOnly": true,
+    "targetUsesOnlyNewDataVolume": true,
+    "sourceContainerImageAndDataVolumeUnchanged": true,
+    "verificationPassed": true,
+    "fixtureCleanupConfirmed": true,
+    "publicTablesCompared": 33,
+    "publicRowsCompared": 416
+  }
+}

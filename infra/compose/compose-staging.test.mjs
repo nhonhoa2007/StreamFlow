@@ -4,7 +4,7 @@ import fs from "node:fs";
 import test from "node:test";
 
 // Rendering needs only the Compose CLI, not a Docker daemon or real credentials.
-function render(project = "streamflow-staging", overrides = {}) {
+function render(project = "streamflow-staging", overrides = {}, backup = false) {
   return JSON.parse(
     execFileSync(
       "docker",
@@ -18,6 +18,7 @@ function render(project = "streamflow-staging", overrides = {}) {
         project,
         "-f",
         "infra/compose/compose.staging.yaml",
+        ...(backup ? ["-f", "infra/compose/compose.staging.backup.yaml"] : []),
         "config",
         "--format",
         "json",
@@ -180,4 +181,29 @@ test("the production web image builds workspace packages before Next validates t
   }
   assert.match(dockerfile, /ENV NODE_ENV=production/);
   assert.match(dockerfile, /USER nextjs/);
+});
+
+test("local backup overlay preserves database volume and isolates the archive destination", () => {
+  const protectedRoot = "/tmp/streamflow-local-backup-test";
+  const backup = render("streamflow-staging", { STREAMFLOW_LOCAL_BACKUP_DIR: protectedRoot }, true);
+  const database = backup.services.postgres;
+  const originalData = config.services.postgres.volumes.find(
+    (v) => v.target === "/var/lib/postgresql/data",
+  );
+  assert.deepEqual(
+    database.volumes.find((v) => v.target === "/var/lib/postgresql/data"),
+    originalData,
+  );
+  const archive = database.volumes.find((v) => v.target === "/backups");
+  assert.equal(archive.type, "bind");
+  assert.equal(archive.source, `${protectedRoot}/postgres`);
+  assert.equal(archive.bind.create_host_path, false);
+  const scripts = database.volumes.find((v) => v.target === "/opt/streamflow-backup");
+  assert.equal(scripts.read_only, true);
+  assert.ok(database.command.includes("archive_mode=on"));
+  assert.ok(database.command.includes("archive_timeout=300s"));
+  assert.deepEqual(database.ports, undefined);
+  for (const name of Object.keys(config.services).filter((n) => n !== "postgres")) {
+    assert.deepEqual(backup.services[name], config.services[name], name);
+  }
 });

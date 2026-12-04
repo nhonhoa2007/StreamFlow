@@ -89,3 +89,13 @@ container inventories and cleanup log. The 2026-12-04 continuation verified the
 retained fingerprints and report arithmetic without rerunning the restore. It
 corrected the browser evidence directory from mode `0600` to `0700` so its owner
 can traverse it; protected report files remain outside Git.
+
+
+## Later local automation
+
+On **2026-12-04**, [Experiment 028](028-automatic-local-backups-and-wal.md)
+configured local automatic database/bucket backups and WAL archiving, and
+verified archived-WAL recovery. That later record supersedes only the local
+scheduling/WAL configuration caveat above. This experiment's snapshot-age proxy
+and same-host service RTO remain historical; off-site and recurring deployment
+RPO/RTO compliance are still unverified.

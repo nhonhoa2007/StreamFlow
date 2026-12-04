@@ -3,7 +3,7 @@
 - **Target Systems:** PostgreSQL Primary Cluster, MinIO/S3 Media Storage, Redis State
 - **Target Objectives:** RPO < 1 Hour | RTO < 30 Minutes
 - **Author:** StreamFlow SRE & Data Reliability Team
-- **Status:** Recovery procedure. A same-host PostgreSQL 16 / full-service restore sample on 2026-12-03 recorded a 21-minute snapshot-age proxy and a 118.536-second RTO. Recoverable-write RPO, recurring scheduling, WAL archiving and off-site copies still require deployment configuration and verification. See [Experiment 027](../experiments/027-full-service-recovery-rpo-rto.md).
+- **Status:** Local staging automatic backups and WAL archiving configured and verified on 2026-12-04; off-site storage remains deferred. The 2026-12-03 same-host full-service sample recorded a 21-minute snapshot-age proxy and a 118.536-second RTO, not a verified deployment RPO. See [Experiment 027](../experiments/027-full-service-recovery-rpo-rto.md) and [Experiment 028](../experiments/028-automatic-local-backups-and-wal.md).
 
 ---
 
@@ -18,26 +18,125 @@
 
 ## 2. Automated Backup Architecture
 
-### 2.1 Daily Full Logical Backups
-Configure a midnight UTC cron or Kubernetes CronJob to run a full logical backup. Create the backup directory and mount its destination separately from the database data volume. The repository does not provision that schedule.
+### 2.1 Automatic local staging backups
+
+The opt-in local implementation targets only Docker context `default`, Compose
+project `streamflow-staging`, and its existing PostgreSQL 16 database. It uses
+`infra/compose/compose.staging.backup.yaml`; the original named PostgreSQL data
+volume is preserved. The independent `streamflow-stage-b-load` project is not a
+target. Host systemd user timers require Linux, Docker access, Node.js 22 or
+newer, `flock`, and an active user manager with linger enabled.
+
+Run from the repository root with the existing protected staging configuration:
+
 ```bash
-docker compose -f infra/compose/compose.stage-b.yaml exec -T postgres \
-  pg_dump -U postgres -d streamflow -F c -b -v -f /var/lib/postgresql/data/backups/streamflow_$(date +%Y%m%d_%H%M%S).dump
+# Preserve a safety dump and both buckets before the one-time DB recreation.
+node scripts/local-backup.mjs safety-dump
+node scripts/local-backup.mjs objects
+node scripts/local-backup.mjs init
+bash scripts/local-staging.sh compose config --quiet
+bash scripts/local-staging.sh compose up -d --no-deps --pull never --wait postgres
+node scripts/local-backup.mjs database
+node scripts/local-backup.mjs install-timers
+node scripts/local-backup.mjs status
 ```
 
-### 2.2 Continuous Write-Ahead Log (WAL) Archiving
-For point-in-time recovery, configure `wal_level = replica`, `archive_mode = on` and a physical base backup. Verify archived WAL reaches the recovery location before relying on the one-hour RPO.
-```ini
-archive_command = 'test ! -f /wal_archives/%f && cp %p /wal_archives/%f'
-archive_timeout = 300 # Flush WAL segment every 5 minutes
+`init` creates a protected destination and enables overlay selection in
+`local-staging.sh`; it does not restart a service itself. Applying the overlay
+requires the PostgreSQL-only `up` above, rather than `restart`, because the
+command and mounts change. Expect a brief database interruption. The same
+PostgreSQL image and existing data volume should be checked before applying.
+Re-running `init` preserves completed backup sets and existing credentials.
+
+Default state is `~/.local/share/streamflow-staging`. Use `--state-dir /absolute/path`
+for the backup CLI and the matching `STREAMFLOW_STAGING_STATE_DIR` for
+`local-staging.sh` when using a different protected state directory. Never put
+backup data or the environment file inside Git.
+
+The destination `backups/automated` is outside PGDATA:
+
+| Path | Contents and retention |
+| --- | --- |
+| `postgres/database/<UTC-ID>/base` | Plain physical base backup, verified by PostgreSQL 16 `pg_verifybackup` |
+| `postgres/database/<UTC-ID>/database.dump` | Custom-format logical dump; `pg_restore --list` validates its catalog |
+| `postgres/database/<UTC-ID>/COMPLETE` | Published only after physical and logical validation |
+| `postgres/wal/*.gz` | Continuously archived WAL; cleanup uses the oldest retained verified base's start segment |
+| `objects/<UTC-ID>` | Copies of both buckets, per-file SHA-256 manifest and completion metadata |
+| `safety/*.dump` | Explicit pre-change dumps; automatic retention does not delete these |
+| `*-last-success.json`, `*-last-failure.json` | Job outcome timestamps; a failed run never replaces last success |
+
+The PostgreSQL subtree is owned by the container's postgres user and mode `0700`;
+access it with that container identity. Host-managed snapshot directories use
+`0700`, and reports/manifests use `0600`. Private source and preview objects stay
+private local files; no anonymous or off-site destination is configured.
+
+### 2.2 Continuous WAL archiving and physical bases
+
+The overlay sets `wal_level=replica`, `archive_mode=on`, and
+`archive_timeout=300s`. The archive command calls
+`infra/postgres/archive-wal.sh`: it compresses and verifies a private temporary
+file, flushes it, then publishes with an atomic no-clobber link. An identical
+retry succeeds; a different or corrupt existing archive fails without replacing
+it. Monitor archive failures and available disk space: a timeout is not a
+successful-delivery guarantee.
+
+Every daily database run uses `pg_basebackup --wal-method=stream`, verifies the
+physical base, and creates a separate logical dump. Logical dumps alone are not
+WAL replay bases. Retention keeps the newest **seven completed database sets**,
+not a guaranteed seven-day window; manual runs also count. Before deletion, every
+retained physical base is re-verified. WAL cleanup is anchored to the earliest
+required segment across retained bases, compares segment positions across
+timelines, and preserves timeline history. It is never based on file age alone.
+Unknown directories and incomplete sets are preserved for investigation.
+
+For an isolated PITR, copy a verified `base` into a new PostgreSQL 16 data volume;
+mount the archive read-only and set `restore_command` to decompress
+`/archive/wal/%f.gz` into `%p`, plus an explicit `recovery_target_name` or
+`recovery_target_time`, `recovery_target_action=promote`, and `recovery.signal`.
+Disable archiving in the test target and keep it off the source application's
+network. Verify a committed write after the base is recovered and a write after
+the target is absent. Never restore over the running source data volume.
+
+### 2.3 Schedules, bucket snapshots and operations
+
+| Timer | UTC schedule | Default retention |
+| --- | --- | --- |
+| `streamflow-local-database-backup.timer` | Daily at 00:00 | Seven completed database sets plus the WAL they require |
+| `streamflow-local-object-backup.timer` | Every hour at :00 and :30 | 48 completed two-bucket snapshots, nominally about 24 hours |
+
+Timers use `Persistent=true` to catch missed calendar activations after the user
+manager returns. Existing host linger must remain enabled for operation after
+logout and boot. Services use a shared `flock` to prevent overlap, retry after
+five minutes on failure, and cap starts at three per scheduling interval
+(24 hours for DB, 30 minutes for objects). An overlap also retries; it is not
+recorded as a successful backup. The host must remain powered on and Docker
+available; missed jobs cannot create historical recovery points.
+
+Both public `streamflow-staging` and private `streamflow-staging-private` buckets
+are copied through a short-lived tools container on the staging network. Each
+new snapshot is published only after both copies and a SHA-256 manifest
+complete. The previous success remains intact on failure. These are sequential
+copies during normal traffic, not an atomic cross-store snapshot or object
+version-history backup. The bucket window can be shorter than the database PITR
+window; confirm object availability and application consistency for a selected
+recovery point. Off-site copies remain deferred.
+
+```bash
+node scripts/local-backup.mjs status
+systemctl --user list-timers 'streamflow-local-*-backup.timer' --all
+systemctl --user show streamflow-local-database-backup.service streamflow-local-object-backup.service -p Result -p ExecMainStatus
+journalctl --user -u streamflow-local-database-backup.service -u streamflow-local-object-backup.service --since today
+loginctl show-user "$(id -u)" -p Linger
 ```
 
-### 2.3 Media Object Storage Disaster Recovery
-Schedule copies of both the public bucket and the private source/preview bucket. Run `mc` from a maintained tools container with the source and recovery aliases configured. A 30-minute schedule is a starting point to validate against the RPO.
-```bash
-mc mirror --overwrite local/streamflow-media-dev remote-dr/streamflow-media-backup
-mc mirror --overwrite local/streamflow-media-dev-private remote-dr/streamflow-media-private-backup
-```
+Check the latest success age (DB less than 26 hours, objects less than one hour),
+any newer failure, `pg_stat_archiver` progress/failures, free space and timer
+activation after host maintenance. Inspect incomplete sets before removing them;
+never delete WAL manually to solve space pressure. No external alert delivery is
+configured. To pause scheduling, stop/disable only these two timers and stop any
+pending service retries; this does not turn off PostgreSQL archiving. Preserve
+the archive mount and files until archiving is deliberately disabled with a
+PostgreSQL configuration change/recreation, or recovery has been completed.
 
 ### 2.4 Off-Site Redundancy
 Configure encryption, access controls and off-site synchronization for database backups, WAL and both object buckets. Record the actual storage policy and last successful copy in the deployment evidence.

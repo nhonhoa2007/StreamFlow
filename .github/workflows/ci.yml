@@ -56,6 +56,20 @@ jobs:
           docker compose --env-file /dev/null -f infra/compose/compose.stage-b.yaml -f infra/compose/compose.stage-b.load.yaml config --quiet
           node --test scripts/perf/run-staging-load.test.mjs infra/monitoring/monitoring.test.mjs
 
+      - name: Validate local backup and WAL tooling
+        run: |
+          backup_pg_bindir="$(pg_config --bindir)"
+          if [ ! -x "$backup_pg_bindir/pg_archivecleanup" ]; then
+            for backup_cleanup in /usr/lib/postgresql/*/bin/pg_archivecleanup; do
+              if [ -x "$backup_cleanup" ]; then
+                backup_pg_bindir="$(dirname "$backup_cleanup")"
+                break
+              fi
+            done
+          fi
+          test -x "$backup_pg_bindir/pg_archivecleanup"
+          PATH="$backup_pg_bindir:$PATH" node --test infra/postgres/local-backup.test.mjs scripts/local-backup.test.mjs infra/compose/compose-staging.test.mjs
+
       - name: Verify real gateway client admission
         env:
           RUN_NGINX_RATE_LIMIT_TESTS: "1"

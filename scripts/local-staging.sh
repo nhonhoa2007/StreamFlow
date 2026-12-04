@@ -53,6 +53,10 @@ fi
 [[ -f $env_file ]] || { printf 'Run bash scripts/local-staging.sh init first.\n' >&2; exit 1; }
 compose=(docker --context default compose --env-file "$env_file" \
   --project-name streamflow-staging -f infra/compose/compose.staging.yaml)
+if [[ -f $state_dir/backups/automated/enabled ]]; then
+  export STREAMFLOW_LOCAL_BACKUP_DIR=$state_dir/backups/automated
+  compose+=(-f infra/compose/compose.staging.backup.yaml)
+fi
 
 case ${1:-status} in
   compose)

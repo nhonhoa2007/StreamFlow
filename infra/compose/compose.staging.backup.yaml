@@ -1,0 +1,21 @@
+# Opt-in local backups. Initialize the protected destination before enabling.
+# This overlay changes only staging PostgreSQL; its existing data volume stays.
+services:
+  postgres:
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_timeout=300s
+      - -c
+      - archive_command=sh /opt/streamflow-backup/archive-wal.sh '%p' '%f' /backups/wal
+    volumes:
+      - type: bind
+        source: ${STREAMFLOW_LOCAL_BACKUP_DIR:?Initialize local backups first}/postgres
+        target: /backups
+        bind:
+          create_host_path: false
+      - ../postgres:/opt/streamflow-backup:ro

@@ -119,3 +119,23 @@ HTTPS deployment does not establish those results.
 Stopping this staging with `bash scripts/local-staging.sh compose down` retains
 its volumes. Do not remove volumes to perform an ordinary restart or binary
 rollback.
+
+
+## Automatic local backups and WAL
+
+The optional PostgreSQL backup overlay and persistent host timers are documented
+in [the recovery runbook](disaster-recovery-and-backup.md#21-automatic-local-staging-backups).
+After `node scripts/local-backup.mjs init`, this helper includes the overlay in
+all `compose` commands while the protected `backups/automated/enabled` marker
+exists. The data volume is preserved; enabling WAL archiving initially requires
+recreating only PostgreSQL with `up -d --no-deps --pull never --wait postgres`.
+Existing app image references and protected credentials are unchanged.
+
+Default jobs create verified physical/logical DB backups daily at 00:00 UTC,
+archive compressed WAL with a 300-second timeout, and snapshot both buckets
+every 30 minutes. The backup tree lives outside PGDATA under the protected
+state directory. Check `node scripts/local-backup.mjs status` and both systemd
+user timers after reboot. [Experiment 028](../experiments/028-automatic-local-backups-and-wal.md)
+records installation and isolated PITR verification. Off-site storage remains
+deferred; local copies do not establish host-loss recovery or an atomic
+application/object recovery point.
