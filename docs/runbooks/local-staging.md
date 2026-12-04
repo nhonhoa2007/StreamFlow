@@ -136,6 +136,13 @@ archive compressed WAL with a 300-second timeout, and snapshot both buckets
 every 30 minutes. The backup tree lives outside PGDATA under the protected
 state directory. Check `node scripts/local-backup.mjs status` and both systemd
 user timers after reboot. [Experiment 028](../experiments/028-automatic-local-backups-and-wal.md)
-records installation and isolated PITR verification. Off-site storage remains
-deferred; local copies do not establish host-loss recovery or an atomic
-application/object recovery point.
+records installation and isolated PITR verification. Encrypted off-site copies
+of completed database/WAL and bucket snapshots use a separate Cloudflare R2
+runner. Check the last upload with `node scripts/offsite-backup.mjs status` and
+the persistent timers with `systemctl --user list-timers 'streamflow-offsite-*'
+--all`. The encrypted snapshot also contains the staging environment and TLS
+configuration; the dedicated R2 credential and Restic password remain separate
+in the recovery kit. Store that kit independently and test recovery from another
+host before claiming host-loss protection. See [the DR runbook](disaster-recovery-and-backup.md#24-encrypted-cloudflare-r2-redundancy)
+and [Experiment 029](../experiments/029-r2-offsite-backups.md). Copies remain
+sequential rather than an atomic application/object recovery point.

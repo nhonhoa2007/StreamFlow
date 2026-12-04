@@ -1,0 +1,6 @@
+**
+!scripts/
+!scripts/offsite-backup-core.mjs
+!infra/
+!infra/backups/
+!infra/backups/offsite-runner.mjs

@@ -3,7 +3,7 @@
 - **Target Systems:** PostgreSQL Primary Cluster, MinIO/S3 Media Storage, Redis State
 - **Target Objectives:** RPO < 1 Hour | RTO < 30 Minutes
 - **Author:** StreamFlow SRE & Data Reliability Team
-- **Status:** Local staging automatic backups and WAL archiving configured and verified on 2026-12-04; off-site storage remains deferred. The 2026-12-03 same-host full-service sample recorded a 21-minute snapshot-age proxy and a 118.536-second RTO, not a verified deployment RPO. See [Experiment 027](../experiments/027-full-service-recovery-rpo-rto.md) and [Experiment 028](../experiments/028-automatic-local-backups-and-wal.md).
+- **Status:** Local staging backups, WAL archiving and encrypted Cloudflare R2 copies configured and verified on 2026-12-04. The off-site recovery kit still needs an operator-managed copy to independent secure storage before host-loss recovery is demonstrated. The 2026-12-03 same-host full-service sample recorded a 21-minute snapshot-age proxy and a 118.536-second RTO, not a verified deployment RPO. See [Experiment 027](../experiments/027-full-service-recovery-rpo-rto.md), [Experiment 028](../experiments/028-automatic-local-backups-and-wal.md) and [Experiment 029](../experiments/029-r2-offsite-backups.md).
 
 ---
 
@@ -68,7 +68,9 @@ The destination `backups/automated` is outside PGDATA:
 The PostgreSQL subtree is owned by the container's postgres user and mode `0700`;
 access it with that container identity. Host-managed snapshot directories use
 `0700`, and reports/manifests use `0600`. Private source and preview objects stay
-private local files; no anonymous or off-site destination is configured.
+private local files. This local backup implementation does not expose buckets
+or configure an off-site destination itself; encrypted R2 redundancy is a
+separate layer described below.
 
 ### 2.2 Continuous WAL archiving and physical bases
 
@@ -138,8 +140,50 @@ pending service retries; this does not turn off PostgreSQL archiving. Preserve
 the archive mount and files until archiving is deliberately disabled with a
 PostgreSQL configuration change/recreation, or recovery has been completed.
 
-### 2.4 Off-Site Redundancy
-Configure encryption, access controls and off-site synchronization for database backups, WAL and both object buckets. Record the actual storage policy and last successful copy in the deployment evidence.
+### 2.4 Encrypted Cloudflare R2 redundancy
+
+The host wrapper copies only completed database sets, archived WAL and completed
+snapshots of both buckets into the dedicated Restic repository prefix
+`streamflow-backups/staging/restic-v1`. Restic encrypts and deduplicates the
+repository before upload. A dedicated Node/Restic image is built from pinned
+base images. The Dockerfile-specific ignore file admits only the runner and its
+source selector to that build context.
+
+The persistent user timers run uploads every 15 minutes and repository
+maintenance daily at 03:10 UTC. Maintenance keeps snapshots within 30 days and
+at least one snapshot, and checks repository data before and after pruning.
+Uploads require fresh local completion markers and use the same lock as local
+backup retention. These schedules do not guarantee a 15-minute RPO: the host,
+Docker, R2 and local source backups must all remain available, and the database
+and bucket snapshots are captured sequentially rather than atomically.
+
+The initial encrypted upload and an exact-snapshot restore passed on 2026-12-04.
+See [Experiment 029](../experiments/029-r2-offsite-backups.md) for the observed
+counts and integrity checks. Routine operator checks:
+
+```bash
+node scripts/offsite-backup.mjs status
+systemctl --user list-timers 'streamflow-offsite-*' --all
+node scripts/offsite-backup.mjs snapshots
+node scripts/offsite-backup.mjs check
+```
+
+To make a protected, explicit restore into a new empty directory:
+
+```bash
+node scripts/offsite-backup.mjs restore --snapshot <full-snapshot-ID> --target /absolute/empty/private/path
+```
+
+The generated `~/.local/share/streamflow-staging/offsite/RECOVERY.md` explains
+the recovery kit. Before treating R2 as host-loss protection, copy
+`repository.json`, `r2.env` and `restic-password` to an independent secure
+location. The password and R2 credential are not in the encrypted repository;
+losing the password makes every snapshot unrecoverable. Keep the recovery kit
+out of Git. A host-loss restore also needs the repository checkout, Docker and a
+locally built image from the pinned Dockerfile; update the copied
+`repository.json` image ID to that build's local image ID before running the
+restore command. The current host has not yet demonstrated recovery from a
+separate machine.
 
 ---
 
@@ -167,36 +211,46 @@ Use case: An accidental `DROP TABLE` or corrupt batch operation occurred at 14:3
 
 ---
 
-### 3.2 Playbook B: Total Hardware Failure (Restore from Logical Dump)
-Use case: Primary host server unrecoverable; spin up replacement cluster from clean state.
+### 3.2 Playbook B: Total Hardware Failure (Restore from R2 Snapshot)
+Use case: the original host is unavailable and recovery must run on a replacement
+host. This workflow has not yet been tested from another machine; do not treat
+the same-host R2 restore as a completed host-loss drill.
 
-1. Provision replacement instance and clone repository:
+1. Provision a private replacement host with Docker, Node.js 22 or newer, and
+   this repository checkout. Obtain `repository.json`, `r2.env`, and
+   `restic-password` from the independent recovery kit. Install them with mode
+   `0600` under `~/.local/share/streamflow-staging/offsite`, create its `runtime`
+   directory with mode `0700`, build the image from the pinned Dockerfile using
+   the `default` Docker context and update `repository.json` with that image's
+   local ID. For example:
    ```bash
-   git clone https://github.com/streamflow/streamflow.git
-   cd streamflow
+   docker --context default build --pull -f infra/docker/offsite-backup.Dockerfile -t streamflow-offsite-backup:local .
+   docker --context default image inspect streamflow-offsite-backup:local --format '{{.Id}}'
    ```
-2. Initialize fresh database container:
+2. Select an explicit full snapshot ID and restore it to a new empty private
+   directory outside the staging state path:
    ```bash
-   docker compose -f infra/compose/compose.stage-b.yaml up -d postgres
+   node scripts/offsite-backup.mjs snapshots
+   node scripts/offsite-backup.mjs restore --snapshot <full-snapshot-ID> --target /private/restore
    ```
-3. Copy latest off-site snapshot and restore inside container:
-   ```bash
-   docker compose -f infra/compose/compose.stage-b.yaml exec -T postgres \
-     pg_restore -U postgres -d streamflow --clean /var/lib/postgresql/data/backups/latest_offsite.dump
-   ```
-4. Synchronize media assets from DR object storage:
-   ```bash
-   mc mirror --overwrite remote-dr/streamflow-media-backup local/streamflow-media-dev
-   mc mirror --overwrite remote-dr/streamflow-media-private-backup local/streamflow-media-dev-private
-   ```
-5. Run migrations to verify schema parity:
-   ```bash
-   pnpm --filter @streamflow/database db:migrate
-   ```
-6. Start full service stack:
-   ```bash
-   docker compose -f infra/compose/compose.stage-b.yaml up -d
-   ```
+   The snapshot includes completed local database/WAL artifacts, bucket
+   snapshots, and encrypted staging/TLS configuration under `config/`. The R2
+   credential and Restic password are separate recovery-kit files.
+3. Select a verified physical database base under
+   `/private/restore/postgres/database/<UTC-ID>/base` and follow [PITR](#31-playbook-a-point-in-time-recovery-pitr-for-accidental-data-loss)
+   with the restored compressed WAL under `/private/restore/postgres/wal`.
+   Restore each bucket from a completed directory under `/private/restore/objects`
+   and verify each file against that snapshot's `manifest.json` before exposing
+   the replacement service.
+4. Restore the application configuration from `/private/restore/config` into
+   protected host paths, verify its ownership and permissions, then start the
+   stack using the normal [local staging runbook](local-staging.md). Validate
+   API readiness, web access, public object delivery and private access before
+   resuming traffic.
+5. Record the recovered write point, full-service RPO/RTO, bucket checksums and
+   any differences from the source host. Until this procedure has been run on a
+   replacement host with the independent recovery kit, host-loss recovery
+   remains unverified.
 
 ---
 

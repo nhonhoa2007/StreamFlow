@@ -102,10 +102,11 @@ operator configuration and journal reports remain outside Git under the
 protected staging state directory.
 
 This establishes installed local automation and demonstrated PostgreSQL WAL
-recovery. It does not establish recurring RPO compliance, off-site redundancy,
-host-loss recovery, an encryption-at-rest policy, external alert delivery, or an
-atomic database/object recovery point. Bucket copies are sequential during normal
-traffic. Their 48-snapshot window can be shorter than the seven-set database
-window, and manual runs count toward retention. Monitor job age, newer failures,
-archive progress, disk capacity and timers after host maintenance. Off-site
-configuration remains a separate next step by explicit user choice.
+recovery. At the time of this experiment it did not establish recurring RPO
+compliance, off-site redundancy, host-loss recovery, an encryption-at-rest
+policy, external alert delivery, or an atomic database/object recovery point.
+Bucket copies are sequential during normal traffic. Their 48-snapshot window
+can be shorter than the seven-set database window, and manual runs count toward
+retention. Monitor job age, newer failures, archive progress, disk capacity and
+timers after host maintenance. The later Cloudflare R2 implementation and
+restore evidence are recorded in [Experiment 029](029-r2-offsite-backups.md).
