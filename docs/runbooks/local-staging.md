@@ -140,7 +140,10 @@ records installation and isolated PITR verification. Encrypted off-site copies
 of completed database/WAL and bucket snapshots use a separate Cloudflare R2
 runner. Check the last upload with `node scripts/offsite-backup.mjs status` and
 the persistent timers with `systemctl --user list-timers 'streamflow-offsite-*'
---all`. The encrypted snapshot also contains the staging environment and TLS
+--all`. Uploads run at minutes 05/20/35/50, and maintenance also catches up ten
+minutes after the user manager starts. Jobs wait for shared locks and ready
+dependencies; failures retry every five minutes without a three-start cap.
+The encrypted snapshot also contains the staging environment and TLS
 configuration; the dedicated R2 credential and Restic password remain separate
 in the recovery kit. Store that kit independently and test recovery from another
 host before claiming host-loss protection. See [the DR runbook](disaster-recovery-and-backup.md#24-encrypted-cloudflare-r2-redundancy)

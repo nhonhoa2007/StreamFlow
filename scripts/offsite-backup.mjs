@@ -14,6 +14,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseEnv, promisify } from "node:util";
+import { runWithLocks, waitForReadiness } from "./backup-runtime.mjs";
 import { validateR2Config } from "./offsite-backup-core.mjs";
 
 const exec = promisify(execFile);
@@ -114,18 +115,54 @@ async function atomicJson(filename, value) {
   await rename(temporary, filename);
 }
 
-async function runWithLocks(lockPaths, executable, args, options = {}) {
-  let command = executable;
-  let commandArgs = args;
-  for (const lockPath of [...lockPaths].reverse()) {
-    commandArgs = ["-n", "-E", "75", lockPath, command, ...commandArgs];
-    command = "flock";
+export async function withOffsiteFailure(command, runtime, operation) {
+  try {
+    return await operation();
+  } catch (error) {
+    const code =
+      error.code === "BACKUP_NOT_READY"
+        ? "OFFSITE_NOT_READY"
+        : error.code === 75
+          ? "OFFSITE_LOCK_TIMEOUT"
+          : "OFFSITE_JOB_FAILED";
+    await atomicJson(path.join(runtime, `${command}-last-failure.json`), {
+      failedAt: new Date().toISOString(),
+      code,
+    });
+    throw Object.assign(
+      new Error(`Off-site ${command} failed (${code}); last successful backup was preserved`),
+      { code: error.code === 75 ? 75 : 1 },
+    );
   }
-  return exec(command, commandArgs, {
-    encoding: "utf8",
-    maxBuffer: 8 * 1024 * 1024,
-    ...options,
-  });
+}
+
+export async function offsitePrerequisites(command, { root, runtime }, now = Date.now()) {
+  const markers =
+    command === "backup"
+      ? [
+          [path.join(root, "database-last-success.json"), 26 * 3600_000, false],
+          [path.join(root, "objects-last-success.json"), 65 * 60_000, false],
+        ]
+      : command === "maintain"
+        ? [[path.join(runtime, "backup-last-success.json"), 3600_000, true]]
+        : [];
+  for (const [filename, maximumAge, requireSnapshot] of markers) {
+    try {
+      const marker = JSON.parse(await readSecretFile(filename));
+      const age = now - Date.parse(marker.completedAt);
+      if (
+        marker.complete !== true ||
+        !Number.isFinite(age) ||
+        age < 0 ||
+        age >= maximumAge ||
+        (requireSnapshot && !snapshotPattern.test(marker.snapshotId))
+      )
+        return false;
+    } catch {
+      return false;
+    }
+  }
+  return true;
 }
 
 function quote(value) {
@@ -140,13 +177,13 @@ function quote(value) {
 export function offsiteUnits({ repoDir, stateDir, nodePath }) {
   const units = {};
   for (const [name, command, calendar] of [
-    ["streamflow-offsite-backup", "backup", "*-*-* *:00,15,30,45:00 UTC"],
+    ["streamflow-offsite-backup", "backup", "*-*-* *:05,20,35,50:00 UTC"],
     ["streamflow-offsite-maintenance", "maintain", "*-*-* 03:10:00 UTC"],
   ]) {
     units[`${name}.service`] = `[Unit]
 Description=StreamFlow encrypted R2 ${command}
-StartLimitIntervalSec=900
-StartLimitBurst=3
+After=streamflow-local-database-backup.service streamflow-local-object-backup.service${command === "maintain" ? " streamflow-offsite-backup.service" : ""}
+StartLimitIntervalSec=0
 
 [Service]
 Type=oneshot
@@ -155,15 +192,15 @@ Environment="PATH=/usr/local/bin:/usr/bin:/bin"
 WorkingDirectory=${repoDir.replace(/%/g, "%%")}
 ExecStart=${quote(nodePath)} ${quote(path.join(repoDir, "scripts/offsite-backup.mjs"))} ${command} --state-dir ${quote(stateDir)}
 Restart=on-failure
-RestartSec=180
-TimeoutStartSec=2700
+RestartSec=300
+TimeoutStartSec=5400
 `;
     units[`${name}.timer`] = `[Unit]
 Description=Schedule StreamFlow encrypted R2 ${command}
 
 [Timer]
 OnCalendar=${calendar}
-Persistent=true
+${command === "maintain" ? "OnStartupSec=10min\n" : ""}Persistent=true
 AccuracySec=1s
 Unit=${name}.service
 
@@ -450,20 +487,45 @@ async function main() {
   if (!["init", "backup", "check", "maintain", "snapshots", "restore"].includes(command))
     throw new Error("Unknown off-site command");
   if (!lockHeld) {
-    const locks = [path.join(settings.runtime, "operation.lock")];
-    if (command === "backup") locks.unshift(path.join(settings.root, "operation.lock"));
-    const marker = randomBytes(32).toString("hex");
-    const { stdout } = await runWithLocks(
-      locks,
-      process.execPath,
-      [fileURLToPath(import.meta.url), command, ...args, "--internal-lock-marker", marker],
-      {
-        cwd: repoDir,
-        maxBuffer: 8 * 1024 * 1024,
-        env: { ...process.env, STREAMFLOW_OFFSITE_LOCK_MARKER: marker },
-      },
-    );
-    process.stdout.write(stdout);
+    await withOffsiteFailure(command, settings.runtime, async () => {
+      // Wait without locks so source producers and uploads can catch up.
+      await waitForReadiness(
+        async (signal) => {
+          await exec("docker", ["--context", "default", "info", "--format", "{{.ServerVersion}}"], {
+            timeout: 10_000,
+            signal,
+          });
+          // Bound OS DNS resolution in a cancellable child as well as the overall preflight.
+          await exec(
+            process.execPath,
+            [
+              "--input-type=module",
+              "-e",
+              "import { lookup } from 'node:dns/promises'; await lookup(process.argv[1]);",
+              new URL(settings.config.repository.slice(3)).hostname,
+            ],
+            { timeout: 10_000, signal },
+          );
+          return offsitePrerequisites(command, settings);
+        },
+        { description: `Off-site ${command} prerequisites` },
+      );
+      const locks = [path.join(settings.runtime, "operation.lock")];
+      if (command === "backup") locks.unshift(path.join(settings.root, "operation.lock"));
+      const marker = randomBytes(32).toString("hex");
+      const { stdout, stderr } = await runWithLocks(
+        locks,
+        process.execPath,
+        [fileURLToPath(import.meta.url), command, ...args, "--internal-lock-marker", marker],
+        {
+          cwd: repoDir,
+          maxBuffer: 8 * 1024 * 1024,
+          env: { ...process.env, STREAMFLOW_OFFSITE_LOCK_MARKER: marker },
+        },
+      );
+      process.stdout.write(stdout);
+      process.stderr.write(stderr);
+    });
     return;
   }
   console.log(
@@ -482,7 +544,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   main().catch((error) => {
     console.error(
       error.code === 75
-        ? "Another backup operation is running"
+        ? "Timed out waiting for another backup operation"
         : `Off-site backup: ${error.message}`,
     );
     process.exitCode = error.code === 75 ? 75 : 1;

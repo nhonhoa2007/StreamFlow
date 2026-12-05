@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -111,6 +111,10 @@ test("offsite unit artifacts validate headlessly and isolate their configured st
     if (name.endsWith(".service")) {
       assert.ok(text.includes(stateDir));
       assert.ok(text.includes(repoDir));
+      assert.match(text, /^StartLimitIntervalSec=0$/m);
+      assert.match(text, /^Restart=on-failure$/m);
+      assert.match(text, /^RestartSec=300$/m);
+      assert.match(text, /^TimeoutStartSec=5400$/m);
     } else assert.match(text, /^Persistent=true$/m);
   }
   const runtime = path.join(root, "runtime");
@@ -126,6 +130,99 @@ test("offsite unit artifacts validate headlessly and isolate their configured st
     ["calendar", "--base-time=2026-12-04 01:01:00 UTC", "--iterations=2", calendar],
     { env: { ...env, TZ: "UTC" } },
   );
-  assert.ok(result.stdout.includes("2026-12-04 01:15:00 UTC"));
-  assert.ok(result.stdout.includes("2026-12-04 01:30:00 UTC"));
+  assert.ok(result.stdout.includes("2026-12-04 01:05:00 UTC"));
+  assert.ok(result.stdout.includes("2026-12-04 01:20:00 UTC"));
+  assert.match(
+    units["streamflow-offsite-backup.service"],
+    /^After=streamflow-local-database-backup.service streamflow-local-object-backup.service$/m,
+  );
+  assert.match(
+    units["streamflow-offsite-maintenance.service"],
+    /^After=streamflow-local-database-backup.service streamflow-local-object-backup.service streamflow-offsite-backup.service$/m,
+  );
+  assert.match(units["streamflow-offsite-maintenance.timer"], /^OnStartupSec=10min$/m);
+  for (const text of Object.values(units)) {
+    assert.doesNotMatch(text, /^(?:Wants|Requires)=.*streamflow-local-/m);
+  }
+});
+
+test("offsite boot prerequisites wait for fresh local producers and a fresh upload", async (t) => {
+  const { offsitePrerequisites } = await import("./offsite-backup.mjs");
+  assert.equal(typeof offsitePrerequisites, "function");
+  const root = await temporary(t);
+  const runtime = path.join(root, "runtime");
+  await mkdir(runtime);
+  const settings = { root, runtime };
+  const now = Date.parse("2026-12-05T10:00:00Z");
+  const marker = async (directory, job, age, extra = {}) => {
+    await writeFile(
+      path.join(directory, `${job}-last-success.json`),
+      JSON.stringify({ complete: true, completedAt: new Date(now - age).toISOString(), ...extra }),
+      { mode: 0o600 },
+    );
+  };
+  assert.equal(await offsitePrerequisites("check", settings, now), true);
+  assert.equal(await offsitePrerequisites("backup", settings, now), false);
+  await marker(root, "database", 60_000);
+  assert.equal(await offsitePrerequisites("backup", settings, now), false);
+  await marker(root, "objects", 60_000);
+  assert.equal(await offsitePrerequisites("backup", settings, now), true);
+  await marker(root, "objects", 65 * 60_000);
+  assert.equal(await offsitePrerequisites("backup", settings, now), false);
+  await marker(root, "objects", 60_000);
+  await marker(root, "database", 26 * 3600_000);
+  assert.equal(await offsitePrerequisites("backup", settings, now), false);
+
+  assert.equal(await offsitePrerequisites("maintain", settings, now), false);
+  await marker(runtime, "backup", 60_000, { snapshotId: "a".repeat(64) });
+  assert.equal(await offsitePrerequisites("maintain", settings, now), true);
+  await marker(runtime, "backup", 3600_000, { snapshotId: "a".repeat(64) });
+  assert.equal(await offsitePrerequisites("maintain", settings, now), false);
+  await marker(runtime, "backup", -60_000, { snapshotId: "a".repeat(64) });
+  assert.equal(await offsitePrerequisites("maintain", settings, now), false);
+  await marker(runtime, "backup", 60_000, { snapshotId: "invalid" });
+  assert.equal(await offsitePrerequisites("maintain", settings, now), false);
+  await marker(runtime, "backup", 60_000, { snapshotId: "a".repeat(64), complete: false });
+  assert.equal(await offsitePrerequisites("maintain", settings, now), false);
+  await writeFile(path.join(runtime, "backup-last-success.json"), "invalid JSON");
+  assert.equal(await offsitePrerequisites("maintain", settings, now), false);
+});
+
+test("offsite readiness and lock failures advance durable failure without replacing success", async (t) => {
+  const { withOffsiteFailure } = await import("./offsite-backup.mjs");
+  assert.equal(typeof withOffsiteFailure, "function");
+  const runtime = await temporary(t);
+  const success = {
+    complete: true,
+    snapshotId: "a".repeat(64),
+    completedAt: "2026-12-05T10:00:00Z",
+  };
+  const successFile = path.join(runtime, "backup-last-success.json");
+  const failureFile = path.join(runtime, "backup-last-failure.json");
+  await writeFile(successFile, JSON.stringify(success));
+  for (const [code, expected] of [
+    ["BACKUP_NOT_READY", "OFFSITE_NOT_READY"],
+    [75, "OFFSITE_LOCK_TIMEOUT"],
+    [1, "OFFSITE_JOB_FAILED"],
+  ]) {
+    await assert.rejects(
+      withOffsiteFailure("backup", runtime, async () => {
+        throw Object.assign(new Error("SECRET_ACCESS_KEY=do-not-print"), { code });
+      }),
+      (error) => {
+        assert.ok(error.message.includes(expected));
+        assert.doesNotMatch(error.message, /SECRET_ACCESS_KEY|do-not-print/);
+        return true;
+      },
+    );
+    assert.deepEqual(JSON.parse(await readFile(successFile, "utf8")), success);
+    const failure = JSON.parse(await readFile(failureFile, "utf8"));
+    assert.equal(failure.code, expected);
+    assert.ok(Number.isFinite(Date.parse(failure.failedAt)));
+    assert.doesNotMatch(await readFile(failureFile, "utf8"), /SECRET_ACCESS_KEY|do-not-print/);
+  }
+  const previous = await readFile(failureFile, "utf8");
+  const result = await withOffsiteFailure("backup", runtime, async () => "completed");
+  assert.equal(result, "completed");
+  assert.equal(await readFile(failureFile, "utf8"), previous);
 });

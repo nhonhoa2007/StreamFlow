@@ -49,3 +49,7 @@ claiming host-loss recovery, copy `repository.json`, `r2.env`, and
 independent secure storage and test recovery on another host. The password is
 not stored in R2; losing it makes the repository unrecoverable. The `r2.env`
 file contains the R2 API credential. Neither recovery file is committed to Git.
+
+The scheduling collisions found on the next day, their fix and the subsequent
+successful maintenance run are recorded in
+[Experiment 030](030-backup-scheduling-recovery.md).

@@ -7,6 +7,7 @@ import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseEnv, promisify } from "node:util";
+import { runWithLocks, waitForReadiness } from "./backup-runtime.mjs";
 
 const exec = promisify(execFile);
 const repoDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -18,11 +19,25 @@ const idNow = () =>
     .replace(/\.\d{3}/, "");
 
 export async function runLocked(lockPath, executable, args, options = {}) {
-  return exec("flock", ["-n", "-E", "75", lockPath, executable, ...args], {
-    encoding: "utf8",
-    maxBuffer: 4 * 1024 * 1024,
-    ...options,
-  });
+  return runWithLocks([lockPath], executable, args, options);
+}
+
+export async function waitForLocalBackupReadiness(config, command, options = {}) {
+  const service = command === "objects" ? "minio" : "postgres";
+  await waitForReadiness(
+    async (signal) => {
+      const commandOptions = { timeout: 10_000, signal };
+      await config.docker(["--context", "default", "info"], commandOptions);
+      const id = await config.container(service, commandOptions);
+      const { stdout } = await config.docker(
+        ["--context", "default", "inspect", "--format", "{{json .State}}", id],
+        commandOptions,
+      );
+      const state = JSON.parse(stdout);
+      return state.Running === true && state.Health?.Status === "healthy";
+    },
+    { ...options, description: `Docker default context and ${service} readiness` },
+  );
 }
 
 async function privateDirectory(directory) {
@@ -38,6 +53,26 @@ async function atomicJson(filename, value) {
   const temporary = `${filename}.${process.pid}.partial`;
   await writeFile(temporary, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600, flag: "wx" });
   await rename(temporary, filename);
+}
+
+export async function runScheduledBackup(config, command, operation) {
+  try {
+    return await operation();
+  } catch (error) {
+    if (["database", "objects"].includes(command)) {
+      const code =
+        error?.code === "BACKUP_NOT_READY"
+          ? "BACKUP_NOT_READY"
+          : error?.code === 75
+            ? "BACKUP_LOCK_TIMEOUT"
+            : "BACKUP_FAILED";
+      await atomicJson(path.join(config.root, `${command}-last-failure.json`), {
+        failedAt: new Date().toISOString(),
+        code,
+      });
+    }
+    throw error;
+  }
 }
 
 export async function pruneObjectSnapshots(directory, keep) {
@@ -89,8 +124,7 @@ export function systemdUnits({ repoDir, stateDir, nodePath }) {
     const name = `streamflow-local-${kind}-backup`;
     units[`${name}.service`] = `[Unit]
 Description=StreamFlow local ${kind} backup
-StartLimitIntervalSec=${kind === "database" ? 86400 : 1800}
-StartLimitBurst=3
+StartLimitIntervalSec=0${kind === "object" ? "\nAfter=streamflow-local-database-backup.service" : ""}
 
 [Service]
 Type=oneshot
@@ -100,7 +134,7 @@ Environment="PATH=/usr/local/bin:/usr/bin:/bin"
 ExecStart=${unitQuote(nodePath)} ${unitQuote(path.join(repoDir, "scripts/local-backup.mjs"))} ${command} --state-dir ${unitQuote(stateDir)}
 Restart=on-failure
 RestartSec=300
-TimeoutStartSec=2700
+TimeoutStartSec=5400
 `;
     units[`${name}.timer`] = `[Unit]
 Description=Schedule StreamFlow local ${kind} backup (UTC)
@@ -164,8 +198,8 @@ async function settings(requestedStateDir, project) {
       maxBuffer: 4 * 1024 * 1024,
       ...options,
     });
-  const container = async (service) => {
-    const { stdout } = await docker([...compose, "ps", "-q", service]);
+  const container = async (service, options = {}) => {
+    const { stdout } = await docker([...compose, "ps", "-q", service], options);
     const ids = stdout.trim().split(/\s+/);
     if (ids.length !== 1 || !/^[0-9a-f]{12,64}$/.test(ids[0]))
       throw new Error(`${service} is not running`);
@@ -435,15 +469,17 @@ async function main() {
   if (!["init", "database", "objects", "safety-dump"].includes(command))
     throw new Error("Unknown backup command");
   if (!args.includes("--lock-held")) {
-    const { stdout, stderr } = await runLocked(
-      path.join(config.root, "operation.lock"),
-      process.execPath,
-      [fileURLToPath(import.meta.url), command, ...args, "--lock-held"],
-      { cwd: repoDir, env: process.env },
-    );
-    process.stdout.write(stdout);
-    process.stderr.write(stderr);
-    return;
+    return runScheduledBackup(config, command, async () => {
+      await waitForLocalBackupReadiness(config, command);
+      const { stdout, stderr } = await runLocked(
+        path.join(config.root, "operation.lock"),
+        process.execPath,
+        [fileURLToPath(import.meta.url), command, ...args, "--lock-held"],
+        { cwd: repoDir, env: process.env },
+      );
+      process.stdout.write(stdout);
+      process.stderr.write(stderr);
+    });
   }
   try {
     const result = await {

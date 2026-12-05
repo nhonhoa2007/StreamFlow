@@ -108,11 +108,14 @@ the target is absent. Never restore over the running source data volume.
 
 Timers use `Persistent=true` to catch missed calendar activations after the user
 manager returns. Existing host linger must remain enabled for operation after
-logout and boot. Services use a shared `flock` to prevent overlap, retry after
-five minutes on failure, and cap starts at three per scheduling interval
-(24 hours for DB, 30 minutes for objects). An overlap also retries; it is not
-recorded as a successful backup. The host must remain powered on and Docker
-available; missed jobs cannot create historical recovery points.
+logout and boot. Services wait up to 15 minutes for the shared `flock` instead
+of rejecting another active backup immediately. Docker and the required source
+containers must become ready before a job takes the lock. When queued together,
+database jobs run before object jobs. Failed services retry every five minutes
+without a three-start cap; a lock timeout remains a failed attempt. The
+90-minute service timeout includes readiness, lock waiting and the backup
+operation. The host must remain powered on; missed jobs cannot create historical
+recovery points.
 
 Both public `streamflow-staging` and private `streamflow-staging-private` buckets
 are copied through a short-lived tools container on the staging network. Each
@@ -121,7 +124,7 @@ complete. The previous success remains intact on failure. These are sequential
 copies during normal traffic, not an atomic cross-store snapshot or object
 version-history backup. The bucket window can be shorter than the database PITR
 window; confirm object availability and application consistency for a selected
-recovery point. Off-site copies remain deferred.
+recovery point. Encrypted off-site copies are described below.
 
 ```bash
 node scripts/local-backup.mjs status
@@ -149,17 +152,35 @@ repository before upload. A dedicated Node/Restic image is built from pinned
 base images. The Dockerfile-specific ignore file admits only the runner and its
 source selector to that build context.
 
-The persistent user timers run uploads every 15 minutes and repository
-maintenance daily at 03:10 UTC. Maintenance keeps snapshots within 30 days and
-at least one snapshot, and checks repository data before and after pruning.
-Uploads require fresh local completion markers and use the same lock as local
-backup retention. These schedules do not guarantee a 15-minute RPO: the host,
-Docker, R2 and local source backups must all remain available, and the database
-and bucket snapshots are captured sequentially rather than atomically.
+The persistent user timers run uploads at minutes **05, 20, 35 and 50** of each
+UTC hour, five minutes after the nearest quarter-hour boundary. Repository
+maintenance runs daily at **03:10 UTC** and ten minutes after the user manager
+starts, so a failed attempt from a prior boot can be retried on the next boot.
+It keeps snapshots within 30 days and at least one snapshot, and checks repository
+data before and after pruning.
+
+When catch-up jobs are queued together, the order is **database → objects → R2
+upload → maintenance**. CLI readiness checks wait up to five minutes for Docker,
+R2 endpoint DNS and fresh upstream success markers before taking locks. Uploads
+require database completion within 26 hours and object completion within
+65 minutes; maintenance requires an upload within one hour. The runner rechecks
+freshness after lock acquisition. Uploads take the local backup lock before the
+repository lock; other R2 operations use only the repository lock. Each lock
+wait is bounded at 15 minutes. All services retry failures every five minutes
+without the former three-start limit. Check durable success/failure timestamps
+after reboot: an inactive service's default exit status is not proof that its
+last scheduled operation succeeded.
+
+These schedules do not guarantee a 15-minute RPO: the host, Docker, R2 and local
+source backups must all remain available, and the database and bucket snapshots
+are captured sequentially rather than atomically.
 
 The initial encrypted upload and an exact-snapshot restore passed on 2026-12-04.
 See [Experiment 029](../experiments/029-r2-offsite-backups.md) for the observed
-counts and integrity checks. Routine operator checks:
+counts and integrity checks. The 2026-12-05 lock, startup-order and retry fix,
+including the successful real backup/maintenance chain, is recorded in
+[Experiment 030](../experiments/030-backup-scheduling-recovery.md). Routine
+operator checks:
 
 ```bash
 node scripts/offsite-backup.mjs status

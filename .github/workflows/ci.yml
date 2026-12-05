@@ -71,7 +71,7 @@ jobs:
           PATH="$backup_pg_bindir:$PATH" node --test infra/postgres/local-backup.test.mjs scripts/local-backup.test.mjs infra/compose/compose-staging.test.mjs
 
       - name: Validate encrypted off-site backup tooling
-        run: node --test scripts/offsite-backup.test.mjs scripts/offsite-backup-core.test.mjs infra/backups/offsite-runner.test.mjs
+        run: node --test scripts/backup-runtime.test.mjs scripts/offsite-backup.test.mjs scripts/offsite-backup-core.test.mjs infra/backups/offsite-runner.test.mjs
 
       - name: Verify real gateway client admission
         env:
