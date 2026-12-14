@@ -27,7 +27,7 @@ export function InfiniteLoadingStatus({
           className="flex items-center gap-2 text-sm text-sf-text-secondary"
         >
           <Loader2 size={17} className="animate-spin" />
-          Loading more titles…
+          Đang tải thêm nội dung…
         </output>
       ) : error ? (
         <>
@@ -35,15 +35,15 @@ export function InfiniteLoadingStatus({
             {error}
           </p>
           <button type="button" className="button-secondary" onClick={() => void loadNext(true)}>
-            Retry loading titles
+            Thử tải lại
           </button>
         </>
       ) : hasMore && manualFallback ? (
         <button type="button" className="button-secondary" onClick={() => void loadNext()}>
-          Load more titles
+          Tải thêm nội dung
         </button>
       ) : !hasMore && hasItems ? (
-        <output className="text-xs text-sf-text-muted">You’ve reached the end.</output>
+        <output className="text-xs text-sf-text-muted">Bạn đã xem hết danh sách.</output>
       ) : null}
     </div>
   );

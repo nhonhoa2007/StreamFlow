@@ -10,6 +10,6 @@ vi.mock("../lib/auth-context", () => ({
 describe("playlist detail access", () => {
   it("requires authentication before rendering playlist contents", () => {
     const html = renderToStaticMarkup(createElement(PlaylistDetail, { id: "playlist-1" }));
-    expect(html).toContain("Please sign in to view this playlist.");
+    expect(html).toContain("Đăng nhập để xem playlist này.");
   });
 });

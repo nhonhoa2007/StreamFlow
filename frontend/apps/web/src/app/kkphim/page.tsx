@@ -1,7 +1,9 @@
+import { Search } from "lucide-react";
 import Link from "next/link";
 import { FeedbackState } from "../../components/feedback-state";
 import { KkphimMovieCard } from "../../components/kkphim-movie-card";
 import { KkphimRetry } from "../../components/kkphim-retry";
+import { SearchScope } from "../../components/search-scope";
 import { fetchKkphimMovies, searchKkphimMovies } from "../../lib/kkphim-api";
 import { kkphimHref, readKkphimQuery } from "../../lib/kkphim-state";
 
@@ -22,13 +24,11 @@ export default async function KkphimPage({
     .filter((value) => value >= 1 && value <= totalPages)
     .sort((a, b) => a - b);
   return (
-    <div className="page-content" lang="vi">
-      <p className="eyebrow mb-2">Kho phim trực tuyến</p>
-      <h1 className="page-title">Khám phá KKPhim</h1>
-      <p className="mt-3 text-sm text-sf-text-secondary">
-        Phim mới, phim bộ và những câu chuyện bạn yêu thích.
-      </p>
-      <form action="/kkphim" method="get" className="my-8 flex max-w-3xl flex-wrap gap-3">
+    <div className="page-content search-page" lang="vi">
+      <h1 className="page-title">Tìm một câu chuyện mới.</h1>
+      <SearchScope query={query} active="kkphim" />
+      <form action="/kkphim" method="get" className="search-form">
+        <Search aria-hidden="true" size={24} />
         <label htmlFor="kkphim-search" className="sr-only">
           Tìm phim trên KKPhim
         </label>
@@ -39,7 +39,7 @@ export default async function KkphimPage({
           defaultValue={query}
           maxLength={100}
           placeholder="Nhập tên phim…"
-          className="min-h-12 min-w-0 flex-1 rounded-lg border border-white/15 bg-sf-surface px-4 text-sm"
+          className="min-w-0 flex-1"
         />
         <button className="button-primary" type="submit">
           Tìm phim
@@ -78,7 +78,7 @@ export default async function KkphimPage({
               {data.totalItems.toLocaleString("vi-VN")} phim · Trang {currentPage}/{totalPages}
             </p>
           </div>
-          <div className="grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+          <div className="provider-search-grid">
             {data.items.map((movie) => (
               <KkphimMovieCard key={movie.slug} movie={movie} />
             ))}

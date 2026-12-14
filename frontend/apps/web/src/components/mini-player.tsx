@@ -2,60 +2,78 @@
 import { Maximize2, Pause, Play, SkipForward, X } from "lucide-react";
 import { usePlayback } from "../lib/playback-context";
 import { MediaArtwork } from "./media-artwork";
-import { formatMediaDuration } from "./media-primitives";
+import { MediaControls, formatPlaybackTime } from "./media-controls";
 export function MiniPlayer() {
-  const { state, dispatch, close, togglePlayback, playNext } = usePlayback();
+  const { state, dispatch, close, togglePlayback, playNext, mediaRef } = usePlayback();
   const item = state.currentItem;
   if (!item || state.expanded) return null;
   return (
-    <aside aria-label="Mini player" className="mini-player">
-      <button
-        type="button"
-        aria-label={`Expand player for ${item.title}`}
-        onClick={() => dispatch({ type: "EXPAND", expanded: true })}
-        className="flex min-w-0 flex-1 items-center gap-3 text-left"
-      >
+    <aside aria-label="Trình phát thu nhỏ" className="mini-player">
+      <div className="mini-player-title">
         <MediaArtwork
+          mediaId={item.id}
           title={item.title}
           type={item.type}
-          className="hidden h-12 w-16 shrink-0 rounded-lg sm:block"
+          className="mini-player-art"
         />
         <span className="min-w-0">
-          <span className="eyebrow">Now playing</span>
-          <span className="block truncate text-sm font-semibold">{item.title}</span>
-          <span className="text-[11px] text-sf-text-muted">
-            {formatMediaDuration(state.positionMs)}
-            {state.status === "error" ? " · Playback unavailable" : ""}
+          <button
+            type="button"
+            aria-label={`Mở trình phát ${item.title}`}
+            onClick={() => dispatch({ type: "EXPAND", expanded: true })}
+            className="block w-full truncate text-left text-sm font-semibold after:absolute after:inset-0"
+          >
+            {item.title}
+          </button>
+          <span className="text-xs text-sf-text-muted">
+            {state.status === "error"
+              ? "Chưa phát được nội dung"
+              : `${item.type === "AUDIO" ? "Audio" : "Phim"} · ${formatPlaybackTime(state.positionMs / 1000)}`}
           </span>
         </span>
-      </button>
+      </div>
+      <div className="mini-desktop-controls">
+        <MediaControls
+          mediaRef={mediaRef}
+          mediaKey={`${item.id}:${state.requestId}`}
+          compact
+          onNext={playNext}
+          hasNext={state.queue.length > 0}
+        />
+      </div>
+      <div className="mini-mobile-controls">
+        <button
+          type="button"
+          onClick={togglePlayback}
+          aria-label={state.status === "playing" ? "Tạm dừng" : "Phát"}
+          className="icon-button"
+        >
+          {state.status === "playing" ? (
+            <Pause aria-hidden="true" size={24} />
+          ) : (
+            <Play aria-hidden="true" size={24} />
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={playNext}
+          disabled={!state.queue.length}
+          aria-label="Phát tiếp theo"
+          className="icon-button disabled:opacity-30"
+        >
+          <SkipForward aria-hidden="true" size={24} />
+        </button>
+      </div>
       <button
         type="button"
-        onClick={togglePlayback}
-        aria-label={state.status === "playing" ? "Pause" : "Play"}
-        className="icon-button"
-      >
-        {state.status === "playing" ? <Pause size={19} /> : <Play size={19} />}
-      </button>
-      <button
-        type="button"
-        onClick={playNext}
-        disabled={!state.queue.length}
-        aria-label="Play next"
-        className="icon-button disabled:opacity-30"
-      >
-        <SkipForward size={19} />
-      </button>
-      <button
-        type="button"
-        aria-label="Expand player"
+        aria-label="Mở trình phát"
         onClick={() => dispatch({ type: "EXPAND", expanded: true })}
-        className="icon-button hidden sm:flex"
+        className="icon-button mini-expand"
       >
-        <Maximize2 size={17} />
+        <Maximize2 aria-hidden="true" size={20} />
       </button>
-      <button type="button" onClick={close} aria-label="Stop playback" className="icon-button">
-        <X size={18} />
+      <button type="button" onClick={close} aria-label="Dừng phát" className="icon-button">
+        <X aria-hidden="true" size={24} />
       </button>
     </aside>
   );

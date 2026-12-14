@@ -8,6 +8,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useReducer,
   useRef,
   useState,
@@ -81,15 +82,26 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         } else {
           playbackActivity.current.setSession(request, null);
           dispatch({ type: "SESSION_UNAVAILABLE", mediaId: item.id });
-          setNotice("Playback is available. Your progress could not be synced.");
+          setNotice("Phát tiếp tục bình thường. Chưa đồng bộ được tiến độ của bạn.");
         }
       }
     },
     [accessToken],
   );
+  useEffect(() => {
+    if (!notice) return;
+    const timeout = setTimeout(() => setNotice(""), 5000);
+    return () => clearTimeout(timeout);
+  }, [notice]);
   const enqueue = (item: MediaItem) => {
     dispatch({ type: "ENQUEUE", item });
-    setNotice(`${item.title} added to Up next.`);
+    setNotice(
+      state.currentItem?.id === item.id
+        ? "Nội dung này đang phát."
+        : state.queue.some((queued) => queued.id === item.id)
+          ? "Nội dung này đã có trong hàng đợi."
+          : `Đã thêm ${item.title} vào hàng đợi.`,
+    );
   };
   const close = () => {
     flushRef.current?.();

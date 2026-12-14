@@ -37,7 +37,7 @@ describe("KKPhim saved movies view", () => {
     expect(markup).toContain('href="/kkphim/hanh-trinh-moi?resume=1"');
     expect(markup).toContain("Tập 4");
     expect(markup).toContain("00:32");
-    expect(markup).toContain('aria-label="Remove Hành Trình Mới from saved movies"');
+    expect(markup).toContain('aria-label="Bỏ lưu Hành Trình Mới"');
   });
 
   it("shows retry feedback without dropping saved rows after a load failure", () => {
@@ -69,6 +69,6 @@ describe("KKPhim saved movies view", () => {
     );
 
     expect(markup).toContain("Saved movies could not be loaded.");
-    expect(markup).not.toContain("No KKPhim movies saved");
+    expect(markup).not.toContain("Chưa có phim KKPhim đã lưu");
   });
 });

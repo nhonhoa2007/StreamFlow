@@ -24,11 +24,14 @@ export function AdminWorkspace() {
   const [selected, setSelected] = useState<AdminMediaRecord>();
   const [filter, setFilter] = useState("all");
   const [error, setError] = useState("");
+  const [loadingInventory, setLoadingInventory] = useState(true);
   const [saving, setSaving] = useState(false);
   const [retryingId, setRetryingId] = useState<string>();
   const refresh = useCallback(async () => {
     if (!accessToken || user?.role !== "ADMIN") return;
+    setLoadingInventory(true);
     const result = await fetchAdminMedia(accessToken);
+    setLoadingInventory(false);
     if (!result.data) {
       setError(result.error ?? "Unable to load media inventory.");
       return;
@@ -120,7 +123,7 @@ export function AdminWorkspace() {
     setRetryingId(undefined);
   }
   return (
-    <div className="page-content">
+    <div lang="en" className="page-content">
       <Link
         href="/"
         className="mb-6 inline-flex items-center gap-2 py-2 text-xs text-sf-text-secondary"
@@ -177,16 +180,24 @@ export function AdminWorkspace() {
               />
             </div>
           )}
-          <AdminMediaTable
-            items={items}
-            jobs={jobs}
-            filter={filter}
-            onFilter={setFilter}
-            onEdit={setSelected}
-            onDelete={remove}
-            onTranscode={transcode}
-            retryingId={retryingId}
-          />
+          {loadingInventory && !items.length ? (
+            <FeedbackState kind="loading" title="Loading inventory" />
+          ) : error && !items.length ? (
+            <button type="button" className="button-secondary" onClick={() => void refresh()}>
+              Retry loading inventory
+            </button>
+          ) : (
+            <AdminMediaTable
+              items={items}
+              jobs={jobs}
+              filter={filter}
+              onFilter={setFilter}
+              onEdit={setSelected}
+              onDelete={remove}
+              onTranscode={transcode}
+              retryingId={retryingId}
+            />
+          )}
         </>
       )}
     </div>

@@ -59,17 +59,23 @@ export function CreatorAnalyticsView({
                 </p>
               ),
           )}
-          <div className="overflow-x-auto rounded-lg border border-white/10 bg-sf-surface">
-            <table className="w-full text-left text-sm">
+          <div className="rounded-lg border border-white/10 bg-sf-surface">
+            <table className="w-full table-fixed text-left text-sm">
               <thead className="border-b border-white/10 text-xs text-sf-text-muted">
                 <tr>
-                  <th scope="col" className="p-3 font-medium">
+                  <th scope="col" className="w-1/2 p-3 font-medium">
                     Title
                   </th>
-                  <th scope="col" className="p-3 text-right font-medium">
+                  <th
+                    scope="col"
+                    className="px-1 py-3 text-right wrap-anywhere sm:px-3 font-medium"
+                  >
                     7 UTC days
                   </th>
-                  <th scope="col" className="p-3 text-right font-medium">
+                  <th
+                    scope="col"
+                    className="px-1 py-3 text-right wrap-anywhere sm:px-3 font-medium"
+                  >
                     30 UTC days
                   </th>
                 </tr>
@@ -77,11 +83,15 @@ export function CreatorAnalyticsView({
               <tbody className="divide-y divide-white/10">
                 {report.items.map((item) => (
                   <tr key={item.mediaId}>
-                    <th scope="row" className="max-w-[20rem] truncate p-3 font-medium">
+                    <th scope="row" className="wrap-anywhere p-3 font-medium">
                       {item.title}
                     </th>
-                    <td className="p-3 text-right tabular-nums">{item.playbackStarts7d}</td>
-                    <td className="p-3 text-right tabular-nums">{item.playbackStarts30d}</td>
+                    <td className="px-1 py-3 text-right wrap-anywhere sm:px-3 tabular-nums">
+                      {item.playbackStarts7d}
+                    </td>
+                    <td className="px-1 py-3 text-right wrap-anywhere sm:px-3 tabular-nums">
+                      {item.playbackStarts30d}
+                    </td>
                   </tr>
                 ))}
               </tbody>

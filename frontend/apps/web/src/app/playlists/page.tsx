@@ -3,10 +3,10 @@ import { PlaylistList } from "../../components/playlist-list";
 export default function PlaylistsPage() {
   return (
     <div className="page-content">
-      <p className="eyebrow mb-3">Your collection</p>
-      <h1 className="page-title">Playlists</h1>
+      <p className="eyebrow mb-3">Thư viện</p>
+      <h1 className="page-title">Playlist</h1>
       <p className="mb-9 mt-4 text-sm text-sf-text-muted">
-        Keep the titles you want to return to in one place.
+        Sắp xếp phim và audio theo cách của bạn.
       </p>
       <PlaylistList />
     </div>

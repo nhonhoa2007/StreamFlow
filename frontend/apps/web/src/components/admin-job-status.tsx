@@ -16,7 +16,10 @@ export function AdminJobStatus({
   if (!job) return <span className="text-xs text-sf-text-muted">No transcode job</span>;
   const active = job.status === "QUEUED" || job.status === "PROCESSING";
   return (
-    <div className="flex items-center gap-3 text-xs" aria-label={`Transcode ${labels[job.status]}`}>
+    <div
+      className="flex max-w-full flex-wrap items-center gap-x-3 gap-y-1 text-xs"
+      aria-label={`Transcode ${labels[job.status]}`}
+    >
       <span
         className={
           active ? "text-sf-accent" : job.status === "FAILED" ? "text-rose-300" : "text-emerald-300"
@@ -30,7 +33,7 @@ export function AdminJobStatus({
           type="button"
           onClick={onRetry}
           disabled={retrying}
-          className="inline-flex items-center gap-1 text-sf-text-secondary hover:text-white"
+          className="inline-flex min-h-11 items-center gap-1 text-sf-text-secondary hover:text-white"
           aria-label="Retry transcode"
         >
           <RotateCcw size={13} className={retrying ? "animate-spin" : ""} /> Retry
@@ -38,7 +41,10 @@ export function AdminJobStatus({
       )}
       {retrying && <Loader2 size={13} className="animate-spin" />}
       {job.errorMessage && (
-        <span className="max-w-48 truncate text-rose-200" title={job.errorMessage}>
+        <span
+          className="max-w-full wrap-anywhere text-rose-200 sm:max-w-48"
+          title={job.errorMessage}
+        >
           {job.errorMessage}
         </span>
       )}

@@ -15,9 +15,9 @@ vi.mock("../lib/discovery-api", () => ({ recordDiscoveryInteraction: vi.fn() }))
 describe("homepage discovery rail", () => {
   it("renders at most ten ranked items using existing cards without counting server rendering", () => {
     const markup = renderToStaticMarkup(createElement(TrendingRailView, { feed: discoveryFeed() }));
-    expect(markup).toContain("Trending now");
+    expect(markup).toContain("Đang thịnh hành");
     expect(markup.match(/<article/g)).toHaveLength(10);
-    expect(markup).not.toContain("Recently published");
+    expect(markup).not.toContain("Vừa phát hành");
     expect(recordDiscoveryInteraction).not.toHaveBeenCalled();
   });
 
@@ -27,8 +27,8 @@ describe("homepage discovery rail", () => {
         feed: discoveryFeed({ source: "recent", fallbackReason, items: [discoveryItems[0]] }),
       }),
     );
-    expect(markup).toContain("Recently published");
-    expect(markup).not.toContain("Trending now");
+    expect(markup).toContain("Vừa phát hành");
+    expect(markup).not.toContain("Đang thịnh hành");
     expect(markup).toContain(discoveryItems[0].title);
   });
 
@@ -61,12 +61,12 @@ describe("homepage discovery rail", () => {
     ).toBe("");
   });
 
-  it("labels only a personalized feed For you", () => {
+  it("labels only a personalized feed as tailored to the viewer", () => {
     const markup = renderToStaticMarkup(
       createElement(TrendingRailView, { feed: recommendationFeed() }),
     );
-    expect(markup).toContain("For you");
-    expect(markup).not.toContain("Trending now");
+    expect(markup).toContain("Dành cho bạn");
+    expect(markup).not.toContain("Đang thịnh hành");
     expect(markup.match(/<article/g)).toHaveLength(10);
     expect(recordDiscoveryInteraction).not.toHaveBeenCalled();
   });
@@ -77,7 +77,7 @@ describe("homepage discovery rail", () => {
     recommendationFeed({ source: "recent", fallbackReason: "no_matches" }),
   ])("keeps an honest title for the $fallbackReason recommendation fallback", (feed) => {
     const markup = renderToStaticMarkup(createElement(TrendingRailView, { feed }));
-    expect(markup).not.toContain("For you");
-    expect(markup).toContain(feed.source === "trending" ? "Trending now" : "Recently published");
+    expect(markup).not.toContain("Dành cho bạn");
+    expect(markup).toContain(feed.source === "trending" ? "Đang thịnh hành" : "Vừa phát hành");
   });
 });

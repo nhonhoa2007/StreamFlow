@@ -28,10 +28,7 @@ export function InfiniteMediaGrid({
   }, [onCountChange, pagination.items.length]);
   return (
     <>
-      <div
-        className="grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-x-6 gap-y-9"
-        aria-busy={pagination.loading}
-      >
+      <div className="local-media-grid" aria-busy={pagination.loading}>
         {pagination.items.map((item) => (
           <MediaCard
             key={item.id}

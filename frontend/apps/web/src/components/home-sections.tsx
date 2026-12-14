@@ -15,29 +15,29 @@ export function HomeSections({ items }: { items: MediaItem[] }) {
     <MediaCard
       item={item}
       variant={item.type === "AUDIO" ? "square" : "landscape"}
-      onPlay={(item) => void play(item)}
-      onOpenDetails={(item) => router.push(`/media/${item.id}`)}
-      onToggleFavorite={(item) => void toggle(item.id)}
+      onPlay={(media) => void play(media)}
+      onOpenDetails={(media) => router.push(`/media/${media.id}`)}
+      onToggleFavorite={(media) => void toggle(media.id)}
       isFavorited={savedIds.has(item.id)}
     />
   );
   return (
     <div className="space-y-10">
       <MediaRail
-        title="Films"
+        title="Phim"
         items={videos}
         renderItem={render}
         viewAllHref="/search?type=VIDEO"
-        emptyMessage="New films are on their way"
+        emptyMessage="Phim mới sẽ sớm có mặt"
       />
       <MediaRail
         title="Audio"
         items={audio}
         renderItem={render}
-        viewAllHref="/search?type=AUDIO"
-        emptyMessage="Your next listen is on its way"
+        viewAllHref="/audio"
+        emptyMessage="Chưa có bản audio nào"
       />
-      <MediaRail title="Recently added" items={recent} renderItem={render} viewAllHref="/search" />
+      <MediaRail title="Mới thêm" items={recent} renderItem={render} viewAllHref="/search" />
     </div>
   );
 }

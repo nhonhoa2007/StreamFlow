@@ -15,21 +15,20 @@ export function SearchTrigger() {
   }
 
   return (
-    <form onSubmit={submitSearch} className="hidden w-full max-w-xl md:block">
-      <label className="relative block">
-        <span className="sr-only">Search media</span>
-        <Search
-          size={16}
-          className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-sf-text-muted"
-        />
-        <input
-          type="search"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Search films, mixes, and moments"
-          className="h-11 w-full rounded-full border border-white/10 bg-white/[0.06] pl-11 pr-5 text-sm text-white outline-none transition-colors placeholder:text-sf-text-muted focus:border-sf-focus focus:bg-white/[0.08]"
-        />
-      </label>
-    </form>
+    <search className="header-search">
+      <form onSubmit={submitSearch}>
+        <label>
+          <span className="sr-only">Tìm phim, nghệ sĩ</span>
+          <Search aria-hidden="true" size={18} />
+          <input
+            type="search"
+            maxLength={100}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Tìm phim, nghệ sĩ…"
+          />
+        </label>
+      </form>
+    </search>
   );
 }

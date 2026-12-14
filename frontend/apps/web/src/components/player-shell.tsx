@@ -1,14 +1,6 @@
 "use client";
 
-import {
-  ChevronDown,
-  ListMusic,
-  Loader2,
-  Maximize2,
-  RotateCcw,
-  SkipForward,
-  X,
-} from "lucide-react";
+import { ChevronDown, ListMusic, Loader2, RotateCcw, SkipForward, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "../lib/auth-context";
 import { attachHlsPlayback } from "../lib/hls-playback";
@@ -16,6 +8,8 @@ import { fetchPlaybackManifest, updatePlaybackProgress } from "../lib/media-api"
 import { usePlayback } from "../lib/playback-context";
 import { ProgressSync } from "../lib/progress-sync";
 import { MediaArtwork } from "./media-artwork";
+import { MediaControls } from "./media-controls";
+import { formatMediaDuration } from "./media-primitives";
 
 export function PlayerShell() {
   const playback = usePlayback();
@@ -61,7 +55,7 @@ export function PlayerShell() {
       dispatch({
         type: "ERROR",
         mediaId,
-        error: "This title couldn't be played. Check your connection and try again.",
+        error: "Không thể phát nội dung này. Kiểm tra kết nối rồi thử lại.",
       });
     };
     fetchPlaybackManifest(mediaId)
@@ -151,220 +145,229 @@ export function PlayerShell() {
       className="player-dialog"
     >
       <div className="player-window">
-        <div className="flex items-center justify-between gap-4 border-b border-white/10 px-5 py-4">
+        <div className="player-header">
           <div className="min-w-0">
-            <p className="eyebrow">Now playing</p>
-            <h2 id="player-title" className="truncate font-semibold">
-              {item?.title ?? "StreamFlow player"}
+            <p className="text-xs text-sf-text-muted">Đang phát</p>
+            <h2 id="player-title" className="break-words text-xl font-semibold">
+              {item?.title ?? "Trình phát StreamFlow"}
             </h2>
           </div>
           <div className="flex shrink-0 items-center gap-1">
             <button
               type="button"
-              aria-label="Minimize player"
-              title="Keep playing"
+              aria-label="Thu nhỏ trình phát"
+              title="Tiếp tục phát khi thu nhỏ"
               onClick={() => dispatch({ type: "EXPAND", expanded: false })}
               className="icon-button"
             >
-              <ChevronDown size={20} />
+              <ChevronDown aria-hidden="true" size={24} />
             </button>
             <button
               type="button"
-              aria-label="Stop playback"
+              aria-label="Dừng phát"
               onClick={() => {
                 saveProgress(true);
                 playback.close();
               }}
               className="icon-button"
             >
-              <X size={20} />
+              <X aria-hidden="true" size={24} />
             </button>
           </div>
         </div>
-        <div className="relative bg-black">
-          {item?.type === "AUDIO" && (
-            <MediaArtwork
-              title={item.title}
-              type="AUDIO"
-              variant="hero"
-              className="h-[250px] sm:h-[330px]"
-            />
-          )}
-          {/* biome-ignore lint/a11y/useMediaCaption: captions are rendered when the manifest provides a subtitle URL. */}
-          <video
-            key={`${mediaId ?? "empty"}:${playbackRequestId}`}
-            ref={mediaRef}
-            controls
-            playsInline
-            preload="metadata"
-            aria-label={item?.title ? `Playback: ${item.title}` : "Media playback"}
-            className={item?.type === "AUDIO" ? "h-16 w-full" : "aspect-video max-h-[65vh] w-full"}
-            onLoadedMetadata={() => {
-              const video = mediaRef.current;
-              if (!video) return;
-              loaded.current = true;
-              const position = latest.current.playback.state.positionMs;
-              if (position > 0) video.currentTime = position / 1000;
-              void video.play().catch(() => dispatch({ type: "STATUS", status: "paused" }));
-            }}
-            onPlaying={() => {
-              setBuffering(false);
-              dispatch({ type: "STATUS", status: "playing" });
-              if (item) playback.reportPlaying(item.id, state.requestId, state.sessionId);
-            }}
-            onWaiting={() => setBuffering(true)}
-            onCanPlay={() => setBuffering(false)}
-            onPause={() => {
-              if (loaded.current && latest.current.playback.state.status !== "error") {
-                dispatch({ type: "STATUS", status: "paused" });
-                saveProgress(true);
-              }
-            }}
-            onTimeUpdate={() => saveProgress()}
-            onEnded={() => {
-              latest.current.playback.playNext();
-            }}
-            onError={() => {
-              if (item)
-                dispatch({
-                  type: "ERROR",
-                  mediaId: item.id,
-                  error: "This title isn't available to play right now. Please try again.",
-                });
-            }}
-          >
-            {subtitleUrl && (
-              <track kind="captions" src={subtitleUrl} label="Captions" srcLang="en" />
-            )}
-          </video>
-          {buffering && state.status !== "error" && (
-            <output className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/35">
-              <span className="flex items-center gap-3 rounded-full bg-black/70 px-5 py-3 text-sm">
-                <Loader2 size={18} className="animate-spin" />
-                Preparing your stream
-              </span>
-            </output>
-          )}
-          {state.status === "error" && (
-            <div
-              role="alert"
-              className="absolute inset-0 flex flex-col items-center justify-center gap-4 bg-sf-base p-6 text-center"
-            >
-              <p className="max-w-sm text-sm text-sf-text-secondary">{state.error}</p>
-              <button type="button" onClick={playback.retry} className="button-primary">
-                <RotateCcw size={16} />
-                Try again
-              </button>
-            </div>
-          )}
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 px-5 py-3 text-xs text-sf-text-secondary">
-          <span className="flex items-center gap-2">
-            <span className="h-1.5 w-1.5 rounded-full bg-sf-accent" />
-            {item?.type === "AUDIO" ? "Audio" : "Video"} ·{" "}
-            {state.status === "error" ? "Unavailable" : "Made for your moment"}
-          </span>
-          <div className="flex items-center gap-3">
-            <label className="flex items-center gap-2">
-              <span className="sr-only">Playback speed</span>
-              <select
-                aria-label="Playback speed"
-                value={playbackRate}
-                onChange={(e) => {
-                  const rate = Number(e.target.value);
-                  setPlaybackRate(rate);
-                  if (mediaRef.current) mediaRef.current.playbackRate = rate;
+        <div className="player-layout">
+          <div className="player-primary">
+            <div className="player-media" data-audio={item?.type === "AUDIO"}>
+              {item?.type === "AUDIO" && (
+                <MediaArtwork
+                  title={item.title}
+                  type="AUDIO"
+                  variant="square"
+                  className="player-audio-art"
+                />
+              )}
+              {/* biome-ignore lint/a11y/useMediaCaption: captions are rendered when the manifest provides a subtitle URL. */}
+              <video
+                key={`${mediaId ?? "empty"}:${playbackRequestId}`}
+                ref={mediaRef}
+                controls
+                playsInline
+                preload="metadata"
+                aria-label={item?.title ? `Đang phát: ${item.title}` : "Phát media"}
+                className={item?.type === "AUDIO" ? "player-audio-element" : "player-video"}
+                onLoadedMetadata={() => {
+                  const video = mediaRef.current;
+                  if (!video) return;
+                  loaded.current = true;
+                  video.playbackRate = playbackRate;
+                  const position = latest.current.playback.state.positionMs;
+                  if (position > 0) video.currentTime = position / 1000;
+                  void video.play().catch(() => dispatch({ type: "STATUS", status: "paused" }));
                 }}
-                className="rounded-lg border border-white/10 bg-sf-surface px-3 py-2 text-white"
+                onPlaying={() => {
+                  setBuffering(false);
+                  dispatch({ type: "STATUS", status: "playing" });
+                  if (item) playback.reportPlaying(item.id, state.requestId, state.sessionId);
+                }}
+                onWaiting={() => setBuffering(true)}
+                onCanPlay={() => setBuffering(false)}
+                onPause={() => {
+                  if (loaded.current && latest.current.playback.state.status !== "error") {
+                    dispatch({ type: "STATUS", status: "paused" });
+                    saveProgress(true);
+                  }
+                }}
+                onTimeUpdate={() => saveProgress()}
+                onEnded={() => latest.current.playback.playNext()}
+                onError={() => {
+                  if (item)
+                    dispatch({
+                      type: "ERROR",
+                      mediaId: item.id,
+                      error: "Nội dung hiện chưa phát được. Vui lòng thử lại.",
+                    });
+                }}
               >
-                <option value={0.5}>0.5×</option>
-                <option value={0.75}>0.75×</option>
-                <option value={1}>1×</option>
-                <option value={1.25}>1.25×</option>
-                <option value={1.5}>1.5×</option>
-                <option value={2}>2×</option>
-              </select>
-            </label>
-            {levels.length > 0 && (
-              <label className="flex items-center gap-2">
-                Quality
+                {subtitleUrl && (
+                  <track kind="captions" src={subtitleUrl} label="Phụ đề" srcLang="en" />
+                )}
+              </video>
+              <MediaControls
+                mediaRef={mediaRef}
+                mediaKey={`${mediaId}:${playbackRequestId}`}
+                onNext={playback.playNext}
+                hasNext={state.queue.length > 0}
+                captionsAvailable={Boolean(subtitleUrl)}
+              />
+              {buffering && state.status !== "error" && (
+                <output className="player-buffering">
+                  <span>
+                    <Loader2 aria-hidden="true" size={20} className="animate-spin" />
+                    Đang chuẩn bị nội dung…
+                  </span>
+                </output>
+              )}
+              {state.status === "error" && (
+                <div role="alert" className="player-error">
+                  <p>{state.error}</p>
+                  <button type="button" onClick={playback.retry} className="button-primary">
+                    <RotateCcw aria-hidden="true" size={20} />
+                    Thử lại
+                  </button>
+                </div>
+              )}
+            </div>
+            <div className="player-options">
+              <span className="text-xs text-sf-text-muted">
+                {item?.type === "AUDIO" ? "Audio" : "Video"}
+              </span>
+              <label>
+                <span>Tốc độ</span>
                 <select
-                  aria-label="Playback quality"
-                  value={quality}
+                  aria-label="Tốc độ phát"
+                  value={playbackRate}
                   onChange={(event) => {
-                    const level = Number(event.target.value);
-                    setQuality(level);
-                    hlsRef.current?.setQuality(level);
+                    const rate = Number(event.target.value);
+                    setPlaybackRate(rate);
+                    if (mediaRef.current) mediaRef.current.playbackRate = rate;
                   }}
-                  className="rounded-lg border border-white/10 bg-sf-surface px-3 py-2 text-white"
                 >
-                  <option value={-1}>Auto</option>
-                  {levels.map((level) => (
-                    <option key={level.id} value={level.id}>
-                      {level.label}
+                  {[0.5, 0.75, 1, 1.25, 1.5, 2].map((rate) => (
+                    <option key={rate} value={rate}>
+                      {rate}×
                     </option>
                   ))}
                 </select>
               </label>
+              {levels.length > 0 && (
+                <label>
+                  <span>Chất lượng</span>
+                  <select
+                    aria-label="Chất lượng phát"
+                    value={quality}
+                    onChange={(event) => {
+                      const level = Number(event.target.value);
+                      setQuality(level);
+                      hlsRef.current?.setQuality(level);
+                    }}
+                  >
+                    <option value={-1}>Tự động</option>
+                    {levels.map((level) => (
+                      <option key={level.id} value={level.id}>
+                        {level.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+            </div>
+            {playback.notice && <output className="player-notice">{playback.notice}</output>}
+          </div>
+          <aside aria-label="Xem tiếp theo" className="player-queue">
+            <div className="section-heading">
+              <h3 className="section-title">Xem tiếp theo</h3>
+              <ListMusic aria-hidden="true" size={24} />
+            </div>
+            {state.queue.length ? (
+              <>
+                <button type="button" onClick={playback.playNext} className="button-secondary">
+                  <SkipForward aria-hidden="true" size={20} />
+                  Phát tiếp theo
+                </button>
+                <ul>
+                  {state.queue.map((queued) => (
+                    <li key={queued.id}>
+                      <button
+                        type="button"
+                        onClick={() => void playback.play(queued)}
+                        className="queue-track"
+                      >
+                        <MediaArtwork
+                          mediaId={queued.id}
+                          title={queued.title}
+                          type={queued.type}
+                          className="queue-art"
+                        />
+                        <span className="min-w-0">
+                          <span className="block break-words text-sm font-semibold">
+                            {queued.title}
+                          </span>
+                          <span className="mt-2 block text-xs text-sf-text-muted">
+                            {queued.durationMs
+                              ? formatMediaDuration(queued.durationMs)
+                              : queued.type === "AUDIO"
+                                ? "Audio"
+                                : "Phim"}
+                          </span>
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Bỏ ${queued.title} khỏi hàng đợi`}
+                        onClick={() => playback.removeFromQueue(queued.id)}
+                        className="icon-button"
+                      >
+                        <X aria-hidden="true" size={20} />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <p className="text-sm leading-6 text-sf-text-muted">
+                Hàng đợi đang trống. Thêm nội dung từ trang chi tiết để tiếp tục khám phá.
+              </p>
             )}
-            <button
-              type="button"
-              className="icon-button"
-              aria-label="Enter fullscreen"
-              onClick={() =>
-                void mediaRef.current
-                  ?.requestFullscreen?.()
-                  .catch(() => playback.setNotice("Fullscreen is unavailable in this browser."))
-              }
-            >
-              <Maximize2 size={17} />
-            </button>
-          </div>
+            {state.status === "error" && (
+              <div className="surface-note">
+                <h4 className="font-semibold">Nội dung không phát?</h4>
+                <p className="mt-3">
+                  Kiểm tra kết nối rồi thử tải lại. Nội dung đã lưu vẫn ở trong thư viện.
+                </p>
+              </div>
+            )}
+          </aside>
         </div>
-        {playback.notice && (
-          <output className="block border-t border-white/10 bg-sf-accent/5 px-5 py-3 text-xs text-sf-text-primary">
-            {playback.notice}
-          </output>
-        )}
-        {state.queue.length > 0 && (
-          <div className="border-t border-white/10 px-5 py-4">
-            <div className="mb-3 flex items-center justify-between">
-              <span className="flex items-center gap-2 text-xs font-semibold">
-                <ListMusic size={15} />
-                Up next · {state.queue.length}
-              </span>
-              <button
-                type="button"
-                onClick={playback.playNext}
-                className="flex items-center gap-1 text-xs text-sf-accent"
-              >
-                Play next
-                <SkipForward size={13} />
-              </button>
-            </div>
-            <div className="max-h-28 overflow-y-auto">
-              {state.queue.map((queued) => (
-                <div key={queued.id} className="flex items-center justify-between gap-2 py-1">
-                  <button
-                    type="button"
-                    onClick={() => void playback.play(queued)}
-                    className="truncate py-2 text-left text-sm text-sf-text-secondary hover:text-white"
-                  >
-                    {queued.title}
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`Remove ${queued.title} from queue`}
-                    onClick={() => playback.removeFromQueue(queued.id)}
-                    className="icon-button"
-                  >
-                    <X size={15} />
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
       </div>
     </dialog>
   );

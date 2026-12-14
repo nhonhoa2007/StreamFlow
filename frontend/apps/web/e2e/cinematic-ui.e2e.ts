@@ -1,0 +1,325 @@
+import { type APIRequestContext, type Page, expect, test } from "@playwright/test";
+import { PaginatedMediaResponseSchema } from "@streamflow/contracts";
+import { accountMenu, expectAccountState } from "./ui-helpers";
+
+// Functional/layout checks use only the existing isolated demo and its real API.
+// These fixtures are not imported into application code.
+const api = "http://127.0.0.1:13000";
+
+async function publishedSamples(request: APIRequestContext) {
+  const response = await request.get(`${api}/v1/search?q=StreamFlow%20Demo&sort=title_asc`);
+  expect(response.ok()).toBe(true);
+  const { items } = PaginatedMediaResponseSchema.parse(await response.json());
+  const video = items.find((item) => item.title === "StreamFlow Demo Video");
+  const audio = items.find((item) => item.title === "StreamFlow Demo Audio");
+  if (!video || !audio) throw new Error("The isolated demo must publish video and audio samples");
+  return { video, audio };
+}
+
+async function expectNoOverflow(page: Page) {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
+}
+
+for (const width of [360, 390, 768, 1440]) {
+  test(`cinematic discovery, search, details, library and Audio fit ${width}px`, async ({
+    page,
+    request,
+  }, testInfo) => {
+    const { video, audio } = await publishedSamples(request);
+    await page.setViewportSize({ width, height: 1000 });
+    await page.goto("/");
+    await expect(
+      page
+        .getByRole("region", { name: "Lựa chọn cho tối nay", exact: true })
+        .getByRole("heading", { level: 1 }),
+    ).toBeVisible();
+    await page.evaluate(() => document.fonts.load("600 16px Inter"));
+    expect(
+      await page.locator("body").evaluate((element) => getComputedStyle(element).fontFamily),
+    ).toContain("Inter");
+    const nav = page.getByRole("navigation", {
+      name: width >= 1024 ? "Điều hướng chính" : "Điều hướng di động",
+      exact: true,
+    });
+    await expect(nav).toBeVisible();
+    await expect(nav.getByRole("link")).toHaveCount(width >= 1024 ? 4 : 3);
+    await expect(nav.getByRole("link", { name: "Khám phá", exact: true })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    await expectNoOverflow(page);
+    await page.screenshot({ path: testInfo.outputPath(`home-${width}.png`), fullPage: true });
+
+    await page.goto("/search?q=StreamFlow%20Demo&type=VIDEO");
+    await expect(
+      page.getByRole("searchbox", { name: "Tìm trong StreamFlow", exact: true }),
+    ).toHaveValue("StreamFlow Demo");
+    const source = page.getByRole("navigation", { name: "Nguồn tìm kiếm", exact: true });
+    await expect(source.getByRole("link", { name: "KKPhim", exact: true })).toHaveAttribute(
+      "href",
+      "/kkphim?q=StreamFlow+Demo",
+    );
+    await expectNoOverflow(page);
+    await page.screenshot({ path: testInfo.outputPath(`search-${width}.png`), fullPage: true });
+    await page.getByRole("button", { name: "Xóa tìm kiếm" }).click();
+    const search = page.getByRole("searchbox", { name: "Tìm trong StreamFlow" });
+    await expect(search).toBeFocused();
+    await expect(search).toHaveValue("");
+    await expect(page).toHaveURL(
+      (url) => !url.searchParams.has("q") && url.searchParams.get("type") === "VIDEO",
+    );
+
+    await page.goto(`/media/${video.id}`);
+    await expect(
+      page.getByRole("heading", { name: video.title, level: 1, exact: true }),
+    ).toBeVisible();
+    await expect(page.getByRole("button", { name: "Xem ngay", exact: true })).toBeEnabled();
+    await expectNoOverflow(page);
+    await page.screenshot({ path: testInfo.outputPath(`details-${width}.png`), fullPage: true });
+
+    await page.goto("/library");
+    await expect(
+      page.getByRole("heading", { name: "Giữ những câu chuyện bạn yêu thích.", exact: true }),
+    ).toBeVisible();
+    await expect(page.getByRole("navigation", { name: "Bộ lọc thư viện" })).toHaveCount(0);
+    await expectNoOverflow(page);
+    await page.screenshot({
+      path: testInfo.outputPath(`library-guest-${width}.png`),
+      fullPage: true,
+    });
+
+    await page.goto("/audio");
+    await expect(
+      page
+        .getByRole("region", { name: "Audio nổi bật", exact: true })
+        .getByRole("button", { name: `Nghe ${audio.title}`, exact: true }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: `Thêm ${audio.title} vào hàng đợi`, exact: true }),
+    ).toBeEnabled();
+    await expectNoOverflow(page);
+    await page.screenshot({ path: testInfo.outputPath(`audio-${width}.png`), fullPage: true });
+
+    await page.goto("/kkphim?q=StreamFlow&page=2");
+    await expect(
+      page.getByRole("heading", { name: "Tìm một câu chuyện mới.", level: 1, exact: true }),
+    ).toBeVisible();
+    await expect(
+      page
+        .getByRole("navigation", { name: "Nguồn tìm kiếm", exact: true })
+        .getByRole("link", { name: "StreamFlow", exact: true }),
+    ).toHaveAttribute("href", "/search?q=StreamFlow");
+    await expectNoOverflow(page);
+    await page.screenshot({
+      path: testInfo.outputPath(`provider-search-${width}.png`),
+      fullPage: true,
+    });
+
+    const menu = await accountMenu(page);
+    await expect(menu.getByRole("link", { name: "Phim KKPhim", exact: true })).toBeVisible();
+    await expect(menu.getByRole("link", { name: "Audio", exact: true })).toBeVisible();
+    await menu.locator("summary").press("Escape");
+    await expect(menu).not.toHaveAttribute("open");
+    await expect(menu.locator("summary")).toBeFocused();
+    await expectAccountState(page, false);
+  });
+}
+
+for (const width of [390, 1440]) {
+  test(`playback keeps one media element through minimize, navigation and expansion at ${width}px`, async ({
+    page,
+    request,
+  }, testInfo) => {
+    const { audio } = await publishedSamples(request);
+    await page.setViewportSize({ width, height: 1000 });
+    await page.goto(`/media/${audio.id}`);
+    await page.getByRole("button", { name: "Nghe ngay", exact: true }).click();
+    const player = page.getByRole("dialog", { name: audio.title, exact: true });
+    const media = player.locator("video");
+    await media.evaluate((element: HTMLVideoElement) => {
+      element.muted = true;
+    });
+    await expect
+      .poll(() => media.evaluate((element: HTMLVideoElement) => element.currentTime))
+      .toBeGreaterThan(0.1);
+    const identity = await media.elementHandle();
+    if (!identity) throw new Error("Playback must have its original media element");
+    const pause = player.getByRole("button", { name: "Tạm dừng", exact: true });
+    await pause.click();
+    await expect
+      .poll(() => media.evaluate((element: HTMLVideoElement) => element.paused))
+      .toBe(true);
+    const seek = player.getByRole("slider", { name: "Vị trí phát", exact: true });
+    expect((await seek.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+    await seek.focus();
+    await page.keyboard.press("Home");
+    await page.keyboard.press("ArrowRight");
+    await expect
+      .poll(() => media.evaluate((element: HTMLVideoElement) => element.currentTime))
+      .toBeGreaterThan(0);
+    await player.getByRole("combobox", { name: "Tốc độ phát", exact: true }).selectOption("1.5");
+    expect(await media.evaluate((element: HTMLVideoElement) => element.playbackRate)).toBe(1.5);
+    await media.evaluate((element: HTMLVideoElement) => {
+      element.addTextTrack("subtitles", "Browser test captions", "vi");
+    });
+    await player.getByRole("button", { name: "Phụ đề", exact: true }).click();
+    expect(
+      await media.evaluate(
+        (element: HTMLVideoElement) =>
+          Array.from(element.textTracks).find((track) => track.kind === "subtitles")?.mode,
+      ),
+    ).toBe("showing");
+    await player.getByRole("button", { name: "Phụ đề", exact: true }).click();
+    expect(
+      await media.evaluate(
+        (element: HTMLVideoElement) =>
+          Array.from(element.textTracks).find((track) => track.kind === "subtitles")?.mode,
+      ),
+    ).toBe("disabled");
+    await player.getByRole("button", { name: "Toàn màn hình", exact: true }).click();
+    await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect.poll(() => page.evaluate(() => Boolean(document.fullscreenElement))).toBe(false);
+    await player.getByRole("button", { name: "Phát", exact: true }).click();
+    await player.getByRole("button", { name: "Thu nhỏ trình phát", exact: true }).click();
+    const mini = page.getByRole("complementary", { name: "Trình phát thu nhỏ", exact: true });
+    await expect(mini).toBeVisible();
+    await page.getByRole("link", { name: "StreamFlow — Trang chủ", exact: true }).click();
+    await expect(page).toHaveURL("/");
+    expect(await identity.evaluate((element) => element.isConnected)).toBe(true);
+    await expectNoOverflow(page);
+    if (width < 1024) {
+      const bar = await mini.boundingBox();
+      const nav = await page.getByRole("navigation", { name: "Điều hướng di động" }).boundingBox();
+      expect(bar && nav && bar.y + bar.height <= nav.y + 1).toBeTruthy();
+    }
+    await page.screenshot({
+      path: testInfo.outputPath(`persistent-player-${width}.png`),
+      fullPage: true,
+    });
+    await mini.getByRole("button", { name: `Mở trình phát ${audio.title}`, exact: true }).click();
+    await expect(player).toBeVisible();
+    expect(await media.evaluate((element, previous) => element === previous, identity)).toBe(true);
+    await player.getByRole("button", { name: "Dừng phát", exact: true }).click();
+    await expect(mini).toHaveCount(0);
+    await expect(player).not.toBeVisible();
+  });
+}
+
+for (const [width, height] of [
+  [320, 568],
+  [390, 844],
+  [1440, 900],
+]) {
+  test(`keyboard sign-in is centered and restores focus at ${width}px`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width, height });
+    await page.goto("/library");
+    const menu = page.locator("details.account-menu");
+    const trigger = menu.locator("summary");
+    await expect(menu.locator("button").filter({ hasText: "Đăng nhập" })).toBeAttached();
+    await trigger.press("Enter");
+    await page.keyboard.press("Tab");
+    await expect(menu.getByRole("link", { name: "Phim KKPhim", exact: true })).toBeFocused();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
+    await expect(menu.getByRole("button", { name: "Đăng nhập", exact: true })).toBeFocused();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("dialog", { name: "Chào mừng trở lại" });
+    const email = dialog.getByLabel("Email", { exact: true });
+    await expect(email).toBeFocused();
+    await page.evaluate(() => document.fonts.ready);
+    const box = await dialog.boundingBox();
+    if (!box) throw new Error("Missing sign-in dialog");
+    expect(Math.abs(box.x * 2 + box.width - width)).toBeLessThanOrEqual(2);
+    expect(Math.abs(box.y * 2 + box.height - height)).toBeLessThanOrEqual(2);
+    expect(box.height).toBeLessThan(height);
+    await page.screenshot({ path: testInfo.outputPath(`sign-in-${width}.png`) });
+    await page.keyboard.press("Tab");
+    await expect(dialog.getByLabel("Mật khẩu", { exact: true })).toBeFocused();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Space");
+    await expect(dialog.getByLabel("Mật khẩu", { exact: true })).toHaveAttribute("type", "text");
+    await page.keyboard.press("Tab");
+    await expect(dialog.locator('button[type="submit"]')).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(email).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(dialog).not.toBeVisible();
+    await expect(trigger).toBeFocused();
+    await expect(menu).not.toHaveAttribute("open");
+  });
+}
+
+for (const [width, height] of [
+  [320, 568],
+  [390, 844],
+]) {
+  test(`navigation stays fixed and leaves the last content reachable at ${width}px`, async ({
+    page,
+    request,
+  }, testInfo) => {
+    const { audio } = await publishedSamples(request);
+    await page.setViewportSize({ width, height });
+    await page.goto("/audio");
+    const nav = page.getByRole("navigation", { name: "Điều hướng di động" });
+    await expect(nav).toHaveCSS("position", "fixed");
+    const lastAction = page.getByRole("button", {
+      name: `Thêm ${audio.title} vào hàng đợi`,
+      exact: true,
+    });
+    await expect(lastAction).toBeEnabled();
+    const mini = page.getByRole("complementary", { name: "Trình phát thu nhỏ" });
+    for (const playing of [false, true]) {
+      if (playing) {
+        await page
+          .getByRole("region", { name: "Audio nổi bật" })
+          .getByRole("button", { name: `Nghe ${audio.title}` })
+          .click();
+        const dialog = page.getByRole("dialog", { name: audio.title });
+        await dialog.getByRole("button", { name: "Tạm dừng", exact: true }).click();
+        await dialog.getByRole("button", { name: "Thu nhỏ trình phát" }).click();
+        await expect(mini).toBeVisible();
+      }
+      for (const fraction of [0, 0.5, 1]) {
+        await page.evaluate(
+          (ratio) =>
+            window.scrollTo(0, (document.documentElement.scrollHeight - innerHeight) * ratio),
+          fraction,
+        );
+        const bar = await nav.boundingBox();
+        if (!bar) throw new Error("Missing navigation bar");
+        expect(bar.y + bar.height).toBeCloseTo(height, 0);
+        if (playing) {
+          const player = await mini.boundingBox();
+          if (!player) throw new Error("Missing mini player");
+          expect(player.y + player.height).toBeLessThanOrEqual(bar.y);
+        }
+      }
+      expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+      const edge = await (playing ? mini : nav).boundingBox();
+      const footer = await page.locator("main footer").boundingBox();
+      if (!edge || !footer) throw new Error("Missing content boundary");
+      expect(footer.y + footer.height).toBeLessThanOrEqual(edge.y + 1);
+      await page.screenshot({ path: testInfo.outputPath(`bottom-${width}-${playing}.png`) });
+      await lastAction.evaluate((button) => button.scrollIntoView({ block: "end" }));
+      const rect = await lastAction.boundingBox();
+      if (!rect) throw new Error("Missing track action");
+      expect(rect.y + rect.height).toBeLessThanOrEqual(edge.y);
+      await lastAction.click({ trial: true });
+      await expectNoOverflow(page);
+    }
+    await nav.getByRole("link", { name: "Tìm kiếm" }).click();
+    await expect(page).toHaveURL("/search");
+    await expect(mini).toBeVisible();
+    await nav.getByRole("link", { name: "Thư viện" }).click();
+    await expect(page).toHaveURL("/library");
+    await mini.getByRole("button", { name: "Dừng phát" }).click();
+    await expect(mini).toHaveCount(0);
+    await nav.getByRole("link", { name: "Khám phá" }).click();
+    await expect(page).toHaveURL("/");
+  });
+}

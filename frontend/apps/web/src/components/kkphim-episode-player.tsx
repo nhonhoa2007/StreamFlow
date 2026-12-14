@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { updateKkphimPlaybackProgress } from "../lib/kkphim-library-api";
 import { attachKkphimStream } from "../lib/kkphim-stream";
 import { ProgressSync } from "../lib/progress-sync";
+import { MediaControls } from "./media-controls";
 
 export function KkphimEpisodePlayer({
   episode,
@@ -97,7 +98,7 @@ export function KkphimEpisodePlayer({
           Dừng xem
         </button>
       </div>
-      <div className="relative aspect-video bg-black">
+      <div className="player-media aspect-video">
         {mode === "embed" && episode.embedUrl ? (
           <iframe
             key={attempt}
@@ -147,6 +148,10 @@ export function KkphimEpisodePlayer({
               onTimeUpdate={() => void saveProgress()}
               onPause={() => void saveProgress(true)}
               onEnded={() => void saveProgress(true)}
+            />
+            <MediaControls
+              mediaRef={videoRef}
+              mediaKey={`${episode.streamUrl}:${attempt}:${mode}`}
             />
           </>
         )}

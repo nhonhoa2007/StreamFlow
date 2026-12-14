@@ -59,7 +59,7 @@ export function CreatorNotificationsView({
         <ul className="divide-y divide-white/10 rounded-lg border border-white/10 bg-sf-surface">
           {items.map((item) => (
             <li key={item.id} className="flex flex-wrap items-start gap-4 p-4">
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 basis-full wrap-anywhere sm:flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <p className="font-medium">
                     {notificationLabel(item)}: {item.mediaTitle}
@@ -77,11 +77,11 @@ export function CreatorNotificationsView({
                   {new Date(item.createdAt).toLocaleString()}
                 </time>
               </div>
-              <div className="flex shrink-0 items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
                 {item.mediaId && (
                   <Link
                     href={`/my-uploads/${item.mediaId}`}
-                    className="text-sm text-sf-focus hover:underline"
+                    className="inline-flex min-h-11 items-center text-sm text-sf-focus hover:underline"
                   >
                     View upload
                   </Link>

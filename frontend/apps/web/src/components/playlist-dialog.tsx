@@ -1,31 +1,94 @@
 "use client";
-import { useState } from "react";
-export function PlaylistDialog({ onCreate }: { onCreate: (name: string) => Promise<void> }) {
+
+import { Plus, X } from "lucide-react";
+import { useId, useRef, useState } from "react";
+
+export function PlaylistDialog({ onCreate }: { onCreate: (name: string) => Promise<boolean> }) {
+  const id = useId();
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const [name, setName] = useState("");
-  const [open, setOpen] = useState(false);
-  if (!open)
-    return (
-      <button type="button" onClick={() => setOpen(true)}>
-        New playlist
-      </button>
-    );
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
   return (
-    <form
-      onSubmit={async (e) => {
-        e.preventDefault();
-        if (name.trim()) {
-          await onCreate(name.trim());
-          setName("");
-          setOpen(false);
-        }
-      }}
-      style={{ display: "flex", gap: 8 }}
-    >
-      <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Playlist name" />
-      <button type="submit">Create</button>
-      <button type="button" onClick={() => setOpen(false)}>
-        Cancel
+    <>
+      <button
+        type="button"
+        className="button-secondary"
+        onClick={() => {
+          dialogRef.current?.showModal();
+          dialogRef.current?.querySelector("input")?.focus();
+        }}
+      >
+        <Plus aria-hidden="true" size={24} />
+        Tạo playlist
       </button>
-    </form>
+      <dialog
+        ref={dialogRef}
+        className="auth-dialog playlist-dialog"
+        aria-labelledby={`${id}-title`}
+        onClose={() => {
+          setName("");
+          setError("");
+        }}
+      >
+        <form
+          onSubmit={async (event) => {
+            event.preventDefault();
+            if (!name.trim() || pending) return;
+            setPending(true);
+            setError("");
+            try {
+              const created = await onCreate(name.trim());
+              if (created === false) setError("Chưa tạo được playlist. Vui lòng thử lại.");
+              else dialogRef.current?.close();
+            } catch {
+              setError("Chưa tạo được playlist. Vui lòng thử lại.");
+            } finally {
+              setPending(false);
+            }
+          }}
+        >
+          <div className="section-heading">
+            <h2 id={`${id}-title`} className="section-title">
+              Tạo playlist
+            </h2>
+            <button
+              type="button"
+              className="icon-button"
+              aria-label="Đóng tạo playlist"
+              onClick={() => dialogRef.current?.close()}
+            >
+              <X aria-hidden="true" size={20} />
+            </button>
+          </div>
+          <label htmlFor={`${id}-name`}>Tên playlist</label>
+          <input
+            id={`${id}-name`}
+            value={name}
+            maxLength={255}
+            required
+            onChange={(event) => setName(event.target.value)}
+            placeholder="Ví dụ: Cuối tuần ở nhà"
+          />
+          {error && (
+            <p role="alert" className="text-sm text-sf-text-secondary">
+              {error}
+            </p>
+          )}
+          <div className="flex flex-wrap justify-end gap-3">
+            <button
+              type="button"
+              className="button-secondary"
+              onClick={() => dialogRef.current?.close()}
+            >
+              Hủy
+            </button>
+            <button type="submit" disabled={pending || !name.trim()} className="button-primary">
+              {pending ? "Đang tạo…" : "Tạo"}
+            </button>
+          </div>
+        </form>
+      </dialog>
+    </>
   );
 }

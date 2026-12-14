@@ -2,7 +2,8 @@ const SKELETON_ITEMS = ["skel-1", "skel-2", "skel-3", "skel-4", "skel-5", "skel-
 
 export default function Loading() {
   return (
-    <div className="p-6 space-y-8 animate-fade-in">
+    <div className="page-content space-y-8 animate-fade-in">
+      <output className="sr-only">Đang tải nội dung…</output>
       {/* Hero skeleton */}
       <div className="w-full h-[400px] bg-[#141414] rounded-lg animate-skeleton border border-[#262626]" />
 

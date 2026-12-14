@@ -11,6 +11,7 @@ import {
   StartPlaybackResponseSchema,
   UserSummarySchema,
 } from "@streamflow/contracts";
+import { expectAccountState, openSignIn, signOutFromHeader } from "./ui-helpers";
 
 const api = "http://127.0.0.1:13000";
 const videoTitle = "StreamFlow Demo Video";
@@ -46,17 +47,17 @@ async function restoreAccount(page: Page, owner: Account, path: string) {
   });
   expect(response.ok()).toBe(true);
   await page.goto(path);
-  await expect(page.getByRole("button", { name: "Sign out", exact: true }).first()).toBeVisible();
+  await expectAccountState(page, true);
 }
 
 async function signInInPlace(page: Page, owner: Account) {
-  await page.getByRole("button", { name: "Sign In", exact: true }).click();
+  await openSignIn(page);
   const dialog = page.getByRole("dialog");
-  await dialog.getByLabel("Email address").fill(owner.email);
-  await dialog.getByLabel("Password", { exact: true }).fill(owner.password);
-  await dialog.locator("form").getByRole("button", { name: "Sign in", exact: true }).click();
+  await dialog.getByLabel("Email").fill(owner.email);
+  await dialog.getByLabel("Mật khẩu", { exact: true }).fill(owner.password);
+  await dialog.locator("form").getByRole("button", { name: "Đăng nhập", exact: true }).click();
   await expect(dialog).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
+  await expectAccountState(page, true);
 }
 
 async function saveProgress(
@@ -83,7 +84,7 @@ async function saveProgress(
 
 function historySection(page: Page) {
   return page.locator("section").filter({
-    has: page.getByRole("heading", { name: "History", exact: true }),
+    has: page.getByRole("heading", { name: "Lịch sử", exact: true }),
   });
 }
 
@@ -107,18 +108,22 @@ test("the guest homepage presents featured, film, audio, and recent published co
   page,
 }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Discover", exact: true })).toBeVisible();
-  const featured = page.getByRole("region", { name: "Featured title", exact: true });
-  await expect(featured.getByRole("heading", { level: 2 })).toBeVisible();
-  await expect(featured.getByRole("link", { name: "View featured title details" })).toHaveAttribute(
+  await expect(
+    page
+      .getByRole("region", { name: "Lựa chọn cho tối nay", exact: true })
+      .getByRole("heading", { level: 1 }),
+  ).toBeVisible();
+  const featured = page.getByRole("region", { name: "Lựa chọn cho tối nay", exact: true });
+  await expect(featured.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(featured.getByRole("heading").getByRole("link")).toHaveAttribute(
     "href",
     /\/media\/[\da-f-]{36}$/,
   );
-  for (const name of ["Films", "Audio", "Recently added"]) {
+  for (const name of ["Phim", "Audio", "Mới thêm"]) {
     const rail = page.getByRole("region", { name, exact: true });
     await expect(rail.getByRole("heading", { name, exact: true })).toBeVisible();
     await expect(rail.getByRole("article").first()).toBeVisible();
-    await expect(rail.getByRole("button", { name: /^Open / }).first()).toBeEnabled();
+    await expect(rail.getByRole("button", { name: /^Chi tiết / }).first()).toBeEnabled();
   }
 });
 
@@ -132,7 +137,7 @@ test("search restores URL-backed filters and applies type, classification, durat
   if (!label) throw new Error("The generated video must have its automatic classification labels");
   await page.goto("/search?q=StreamFlow%20Demo&sort=title_asc");
   await expect(page.locator("article h3")).toHaveText([audio.title, video.title]);
-  await page.getByLabel("Classification filter").selectOption(label);
+  await page.getByRole("main").getByLabel("Lọc phân loại", { exact: true }).selectOption(label);
   await expect(page).toHaveURL((url) => url.searchParams.get("classification") === label);
   await expect(page.locator("article h3")).toHaveText([video.title]);
 
@@ -148,37 +153,56 @@ test("search restores URL-backed filters and applies type, classification, durat
   });
   await page.goto(`/search?${filters}`);
   await page.reload();
-  await expect(page.getByRole("searchbox", { name: "Search the collection" })).toHaveValue(
+  await expect(page.getByRole("searchbox", { name: "Tìm trong StreamFlow" })).toHaveValue(
     video.title,
   );
-  await expect(page.getByLabel("Classification filter")).toHaveValue(label);
-  await expect(page.getByLabel("Sort results")).toHaveValue("title_asc");
-  await expect(page.getByLabel("Minimum duration")).toHaveValue("1");
-  await expect(page.getByLabel("Maximum duration")).toHaveValue("2");
-  await expect(page.getByLabel("Published after")).toHaveValue("1970-01-01");
-  await expect(page.getByLabel("Published before")).toHaveValue("2100-01-01");
-  await expect(page.locator('a.pill[aria-current="page"]')).toHaveText("Films");
+  await expect(page.getByRole("main").getByLabel("Lọc phân loại", { exact: true })).toHaveValue(
+    label,
+  );
+  await expect(page.getByRole("main").getByLabel("Sắp xếp kết quả", { exact: true })).toHaveValue(
+    "title_asc",
+  );
   await expect(
-    page.getByRole("heading", { name: `No titles found for “${video.title}”` }),
+    page.getByRole("main").getByLabel("Thời lượng tối thiểu", { exact: true }),
+  ).toHaveValue("1");
+  await expect(page.getByRole("main").getByLabel("Thời lượng tối đa", { exact: true })).toHaveValue(
+    "2",
+  );
+  await expect(page.getByRole("main").getByLabel("Đăng từ ngày", { exact: true })).toHaveValue(
+    "1970-01-01",
+  );
+  await expect(page.getByRole("main").getByLabel("Đăng trước ngày", { exact: true })).toHaveValue(
+    "2100-01-01",
+  );
+  await expect(
+    page
+      .getByRole("navigation", { name: "Loại nội dung", exact: true })
+      .locator('a.pill[aria-current="page"]'),
+  ).toHaveText("Phim");
+  await expect(
+    page.getByRole("heading", { name: `Không tìm thấy nội dung cho “${video.title}”` }),
   ).toBeVisible();
 
   // The generated clip is shorter than a minute. Removing the lower bound makes
   // it eligible while all the other URL-backed filters remain applied.
-  await page.getByLabel("Minimum duration").fill("");
+  await page.getByRole("main").getByLabel("Thời lượng tối thiểu", { exact: true }).fill("");
   await expect(page).toHaveURL((url) => !url.searchParams.has("minDurationMs"));
   await expect(page.locator("article h3")).toHaveText([video.title]);
   expect(new URL(page.url()).searchParams.get("classification")).toBe(label);
-  await page.getByLabel("Published after").fill("2100-01-01");
+  await page.getByRole("main").getByLabel("Đăng từ ngày", { exact: true }).fill("2100-01-01");
   await expect(page).toHaveURL((url) => url.searchParams.get("publishedAfter") === "2100-01-01");
   await expect(page.locator("article")).toHaveCount(0);
-  await page.getByLabel("Published after").fill("1970-01-01");
+  await page.getByRole("main").getByLabel("Đăng từ ngày", { exact: true }).fill("1970-01-01");
   await expect(page.locator("article h3")).toHaveText([video.title]);
-  await page.getByLabel("Published before").fill("1970-01-01");
+  await page.getByRole("main").getByLabel("Đăng trước ngày", { exact: true }).fill("1970-01-01");
   await expect(page).toHaveURL((url) => url.searchParams.get("publishedBefore") === "1970-01-01");
   await expect(page.locator("article")).toHaveCount(0);
-  await page.getByLabel("Published before").fill("2100-01-01");
+  await page.getByRole("main").getByLabel("Đăng trước ngày", { exact: true }).fill("2100-01-01");
   await expect(page.locator("article h3")).toHaveText([video.title]);
-  await page.getByRole("link", { name: "Audio", exact: true }).last().click();
+  await page
+    .getByRole("navigation", { name: "Loại nội dung" })
+    .getByRole("link", { name: "Audio", exact: true })
+    .click();
   await expect(page).toHaveURL((url) => url.searchParams.get("type") === "AUDIO");
   await expect(page.locator("article")).toHaveCount(0);
 });
@@ -192,9 +216,9 @@ test("guest library, playlists, profile, Studio, and uploads offer sign-in guida
     if (/^\/v1\/(?:library\/|playlists(?:\/|$)|admin\/|me\/)/.test(path)) privateReads.push(path);
   });
   for (const [path, guidance] of [
-    ["/library", "Sign in to your library"],
-    ["/playlists", "to manage playlists."],
-    ["/profile", "Sign in to manage your account."],
+    ["/library", "Giữ những câu chuyện bạn yêu thích."],
+    ["/playlists", "Đăng nhập để tạo và quản lý playlist."],
+    ["/profile", "Đăng nhập để quản lý tài khoản."],
     ["/admin", "Sign in to open Studio"],
     ["/my-uploads", "Sign in to manage uploads"],
   ]) {
@@ -223,15 +247,15 @@ test("profile displays the signed-in email, role, membership date, and signs out
     profile.createdAt,
   );
   const details = page.locator("dl");
-  await expect(details.locator("dt")).toHaveText(["Email", "Role", "Member since"]);
+  await expect(details.locator("dt")).toHaveText(["Email", "Vai trò", "Ngày tham gia"]);
   await expect(details.locator("dd")).toHaveText([owner.email, "USER", membership]);
   const logout = page.waitForResponse((response) => response.url().endsWith("/v1/auth/logout"));
-  await page.getByRole("button", { name: "Sign out", exact: true }).last().click();
+  await page.getByRole("main").getByRole("button", { name: "Đăng xuất", exact: true }).click();
   expect((await logout).ok()).toBe(true);
-  await expect(page.getByText("Sign in to manage your account.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Đăng nhập để quản lý tài khoản.", { exact: true })).toBeVisible();
   await expect(page.locator("dl")).toHaveCount(0);
   await page.reload();
-  await expect(page.getByText("Sign in to manage your account.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Đăng nhập để quản lý tài khoản.", { exact: true })).toBeVisible();
 });
 
 test("Studio reads published inventory and real transcode states and opens its creator and review links", async ({
@@ -320,11 +344,11 @@ for (const type of ["VIDEO", "AUDIO"] as const) {
     const player = page.getByRole("dialog");
     try {
       await page
-        .getByRole("button", { name: type === "VIDEO" ? "Watch now" : "Listen now", exact: true })
+        .getByRole("button", { name: type === "VIDEO" ? "Xem ngay" : "Nghe ngay", exact: true })
         .click();
       await expect(player.getByRole("heading", { name: item.title, exact: true })).toBeVisible();
       await expect.poll(() => fetched).toBe(true);
-      await expect(player.getByText("Preparing your stream", { exact: true })).toBeVisible();
+      await expect(player.getByText("Đang chuẩn bị nội dung…", { exact: true })).toBeVisible();
       await expect(player.getByRole("alert")).toHaveCount(0);
       await player.locator("video").evaluate((element: HTMLVideoElement) => {
         element.muted = true;
@@ -332,10 +356,10 @@ for (const type of ["VIDEO", "AUDIO"] as const) {
     } finally {
       release();
     }
-    await expect(player.getByRole("alert")).toContainText("Check your connection and try again.");
-    const retry = player.getByRole("button", { name: "Try again", exact: true });
+    await expect(player.getByRole("alert")).toContainText("Kiểm tra kết nối rồi thử lại.");
+    const retry = player.getByRole("alert").getByRole("button", { name: "Thử lại", exact: true });
     await expect(retry).toBeEnabled();
-    await expect(player.getByText("Preparing your stream", { exact: true })).toHaveCount(0);
+    await expect(player.getByText("Đang chuẩn bị nội dung…", { exact: true })).toHaveCount(0);
     const manifestResponse = page.waitForResponse((response) =>
       response.url().endsWith(`/v1/playback/${item.id}/manifest`),
     );
@@ -344,7 +368,7 @@ for (const type of ["VIDEO", "AUDIO"] as const) {
     expect(response.ok()).toBe(true);
     const manifest = PlaybackManifestResponseSchema.parse(await response.json());
     expect(manifest.masterPlaylistUrl).toMatch(/\.m3u8(?:\?|$)/);
-    const media = player.getByLabel(`Playback: ${item.title}`, { exact: true });
+    const media = player.getByLabel(`Đang phát: ${item.title}`, { exact: true });
     await expect
       .poll(() => media.evaluate((element: HTMLVideoElement) => element.currentTime))
       .toBeGreaterThan(0.1);
@@ -353,26 +377,28 @@ for (const type of ["VIDEO", "AUDIO"] as const) {
     expect(manifestRequests).toBe(2);
     await media.evaluate((element: HTMLVideoElement) => element.pause());
 
-    const speed = player.getByRole("combobox", { name: "Playback speed", exact: true });
+    const speed = player.getByRole("combobox", { name: "Tốc độ phát", exact: true });
     await speed.selectOption("1.5");
     await expect(speed).toHaveValue("1.5");
     expect(await media.evaluate((element: HTMLVideoElement) => element.playbackRate)).toBe(1.5);
-    const quality = player.getByRole("combobox", { name: "Playback quality", exact: true });
+    const quality = player.getByRole("combobox", { name: "Chất lượng phát", exact: true });
     await expect(quality).toBeVisible();
     await expect(quality.locator('option[value="0"]')).toHaveCount(1);
     await quality.selectOption("0");
     await expect(quality).toHaveValue("0");
     await quality.selectOption("-1");
     await expect(quality).toHaveValue("-1");
-    await expect(quality.locator('option[value="-1"]')).toHaveText("Auto");
+    await expect(quality.locator('option[value="-1"]')).toHaveText("Tự động");
     const position = await media.evaluate((element: HTMLVideoElement) => element.currentTime);
     await media.evaluate((element: HTMLVideoElement) => element.play());
     await expect
       .poll(() => media.evaluate((element: HTMLVideoElement) => element.currentTime))
       .toBeGreaterThan(position + 0.1);
     expect(await media.evaluate((element: HTMLVideoElement) => element.error)).toBeNull();
-    await expect(player.getByRole("button", { name: "Try again", exact: true })).toHaveCount(0);
-    await player.getByRole("button", { name: "Stop playback", exact: true }).click();
+    await expect(
+      player.getByRole("alert").getByRole("button", { name: "Thử lại", exact: true }),
+    ).toHaveCount(0);
+    await player.getByRole("button", { name: "Dừng phát", exact: true }).click();
     await expect(player).toHaveCount(0);
   });
 }
@@ -404,7 +430,7 @@ test("History shows the current account's ready titles ordered by latest progres
   await saveProgress(request, owner, audio.id, 4000, 2);
   await page.reload();
   await expect(history.locator("article h3")).toHaveText([audio.title, video.title]);
-  await history.getByRole("button", { name: `Open ${audio.title}`, exact: true }).click();
+  await history.getByRole("button", { name: `Chi tiết ${audio.title}`, exact: true }).click();
   await expect(page).toHaveURL(`/media/${audio.id}`);
   await expect(
     page.getByRole("heading", { name: audio.title, level: 1, exact: true }),
@@ -439,7 +465,7 @@ test("History hides the previous account while the next account's real response 
     await route.fulfill({ response });
   });
   try {
-    await page.getByRole("button", { name: "Sign out", exact: true }).click();
+    await signOutFromHeader(page);
     await signInInPlace(page, second);
     await expect.poll(() => fetched).toBe(true);
     await expect(history.locator("article")).toHaveCount(0);
@@ -479,7 +505,7 @@ test("a delayed real History response cannot overwrite the next account's titles
   try {
     await restoreAccount(page, first, "/library");
     await expect.poll(() => fetched).toBeGreaterThan(0);
-    await page.getByRole("button", { name: "Sign out", exact: true }).click();
+    await signOutFromHeader(page);
     await signInInPlace(page, second);
     await expect(historySection(page).locator("article h3")).toHaveText([audio.title]);
   } finally {

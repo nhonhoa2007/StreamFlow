@@ -1,119 +1,130 @@
 "use client";
-import { Heart, Library } from "lucide-react";
+
+import { Library } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { useAuth } from "../lib/auth-context";
 import { useLibrary } from "../lib/library-context";
-import { fetchHistory } from "../lib/media-api";
+import { createPlaylist, fetchHistory } from "../lib/media-api";
 import { usePlayback } from "../lib/playback-context";
 import { ContinueWatching } from "./continue-watching";
 import { FeedbackState } from "./feedback-state";
 import { KkphimSavedMovies } from "./kkphim-saved-movies";
 import { MediaCard } from "./media-card";
-export function LibrarySurface() {
+import { PlaylistDialog } from "./playlist-dialog";
+import { PlaylistList } from "./playlist-list";
+
+export type LibraryTab = "all" | "saved" | "history" | "playlists";
+export function LibrarySurface({ tab = "all" }: { tab?: LibraryTab }) {
   const { user, accessToken, isLoading, openAuthModal } = useAuth();
+  if (!user || !accessToken || isLoading)
+    return (
+      <div className="page-content library-page">
+        <h1 className="page-title">Không gian của bạn.</h1>
+        {isLoading ? (
+          <FeedbackState kind="loading" title="Đang mở thư viện" />
+        ) : (
+          <div className="library-guest">
+            <Library aria-hidden="true" size={34} />
+            <h2 className="section-title">Giữ những câu chuyện bạn yêu thích.</h2>
+            <p>Đăng nhập để lưu nội dung, tạo playlist và tiếp tục từ nơi bạn đã dừng.</p>
+            <button type="button" onClick={openAuthModal} className="button-primary">
+              Đăng nhập
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  return <OwnedLibrary key={user.id} ownerId={user.id} token={accessToken} tab={tab} />;
+}
+
+function OwnedLibrary({
+  ownerId,
+  token,
+  tab,
+}: { ownerId: string; token: string; tab: LibraryTab }) {
   const { favorites, loading, error, toggle, refresh } = useLibrary();
   const { play } = usePlayback();
   const router = useRouter();
-  const userId = user?.id;
   const [historyResult, setHistoryResult] = useState<
-    (Awaited<ReturnType<typeof fetchHistory>> & { userId: string }) | undefined
+    (Awaited<ReturnType<typeof fetchHistory>> & { ownerId: string }) | undefined
   >();
+  const [playlistRevision, setPlaylistRevision] = useState(0);
+  const showHistory = tab === "all" || tab === "history";
+  const showSaved = tab === "all" || tab === "saved";
+  const showPlaylists = tab === "all" || tab === "playlists";
   useEffect(() => {
-    setHistoryResult(undefined);
-    if (!userId || !accessToken) return;
+    if (!showHistory) return;
     let active = true;
-    void fetchHistory(accessToken).then((result) => {
-      if (active) setHistoryResult({ ...result, userId });
+    setHistoryResult(undefined);
+    void fetchHistory(token).then((result) => {
+      if (active) setHistoryResult({ ...result, ownerId });
     });
     return () => {
       active = false;
     };
-  }, [userId, accessToken]);
-  const currentHistory = historyResult?.userId === userId ? historyResult : undefined;
+  }, [ownerId, token, showHistory]);
+  const currentHistory = historyResult?.ownerId === ownerId ? historyResult : undefined;
   const history = currentHistory?.items ?? [];
-  const historyError = currentHistory?.error;
   return (
-    <div className="page-content">
-      <div className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="page-title">Your library</h1>
-          <p className="mt-4 text-sm text-sf-text-muted">Your saved titles and recent activity.</p>
-        </div>
-        <Link href="/playlists" className="button-secondary">
-          Playlists
-        </Link>
+    <div className="page-content library-page">
+      <div className="section-heading">
+        <h1 className="page-title">Không gian của bạn.</h1>
+        {tab !== "playlists" && (
+          <PlaylistDialog
+            onCreate={async (name) => {
+              const result = await createPlaylist(token, { name });
+              if (!result.data) return false;
+              setPlaylistRevision((revision) => revision + 1);
+              return true;
+            }}
+          />
+        )}
       </div>
-      {isLoading ? (
-        <FeedbackState kind="loading" title="Opening your library" />
-      ) : !user ? (
-        <div className="rounded-lg border border-white/10 bg-sf-surface p-10 text-center sm:p-16">
-          <Library size={34} className="mx-auto mb-5 text-sf-accent" />
-          <h2 className="font-display text-3xl">Save your favorites.</h2>
-          <p className="mx-auto mb-6 mt-3 max-w-md text-sm leading-6 text-sf-text-muted">
-            Sign in to save the titles you love and pick up right where you left off.
-          </p>
-          <button type="button" onClick={openAuthModal} className="button-primary">
-            Sign in to your library
-          </button>
-        </div>
-      ) : (
-        <div className="space-y-10">
-          <ContinueWatching />
+      <nav aria-label="Bộ lọc thư viện" className="browse-filters">
+        {(
+          [
+            ["all", "Tất cả"],
+            ["saved", "Đã lưu"],
+            ["history", "Lịch sử"],
+            ["playlists", "Playlist"],
+          ] as const
+        ).map(([value, label]) => (
+          <Link
+            key={value}
+            className="pill"
+            href={value === "all" ? "/library" : `/library?tab=${value}`}
+            aria-current={tab === value ? "page" : undefined}
+          >
+            {label}
+          </Link>
+        ))}
+      </nav>
+      {showHistory && <ContinueWatching title="Xem tiếp" />}
+      {showSaved && (
+        <>
           <KkphimSavedMovies />
-          <section>
-            <div className="mb-5 flex items-center gap-3">
-              <h2 className="text-xl font-semibold">History</h2>
-              <span className="ml-auto text-xs text-sf-text-muted">{history.length} titles</span>
-            </div>
-            {historyError ? (
-              <FeedbackState
-                kind="error"
-                title="Couldn't open your history"
-                message={historyError}
-              />
-            ) : history.length ? (
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-x-6 gap-y-9">
-                {history.map(({ media }) => (
-                  <MediaCard
-                    key={media.id}
-                    item={media}
-                    fluid
-                    onPlay={(item) => void play(item)}
-                    onOpenDetails={(item) => router.push(`/media/${item.id}`)}
-                  />
-                ))}
-              </div>
-            ) : (
-              <FeedbackState
-                kind="empty"
-                title="Your history is empty"
-                message="Play a title and it will appear here."
-              />
-            )}
-          </section>
-          <section>
-            <div className="mb-5 flex items-center gap-3">
-              <Heart size={19} className="text-sf-accent" />
-              <h2 className="text-xl font-semibold">Saved for later</h2>
-              <span className="ml-auto text-xs text-sf-text-muted">{favorites.length} titles</span>
+          <section aria-label="Đã lưu trên StreamFlow" className="space-y-6">
+            <div className="section-heading">
+              <h2>Đã lưu trên StreamFlow</h2>
+              <span className="text-sm text-sf-text-muted">{favorites.length} nội dung</span>
             </div>
             {loading ? (
-              <FeedbackState kind="loading" title="Finding your favorites" />
+              <FeedbackState kind="loading" title="Đang tải nội dung đã lưu" />
             ) : error ? (
               <FeedbackState
                 kind="error"
-                title="Couldn't open your favorites"
+                title="Chưa mở được nội dung đã lưu"
                 message={error}
                 action={
                   <button type="button" onClick={refresh} className="button-secondary">
-                    Try again
+                    Thử lại
                   </button>
                 }
               />
             ) : favorites.length ? (
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-x-6 gap-y-9">
+              <div className="local-media-grid">
                 {favorites.map(({ media }) => (
                   <MediaCard
                     key={media.id}
@@ -129,18 +140,56 @@ export function LibrarySurface() {
             ) : (
               <FeedbackState
                 kind="empty"
-                title="Good things are worth saving"
-                message="Tap the heart on a title to keep it here."
+                title="Chưa có nội dung đã lưu"
+                message="Lưu một nội dung để tìm lại ở đây."
                 action={
                   <Link href="/search" className="button-secondary">
-                    Find your next favorite
+                    Khám phá nội dung
                   </Link>
                 }
               />
             )}
           </section>
-        </div>
+        </>
       )}
+      {showHistory && (
+        <section aria-label="Lịch sử" className="space-y-6">
+          <div className="section-heading">
+            <h2>Lịch sử</h2>
+            {currentHistory && (
+              <span className="text-sm text-sf-text-muted">{history.length} nội dung</span>
+            )}
+          </div>
+          {!currentHistory ? (
+            <FeedbackState kind="loading" title="Đang tải lịch sử" />
+          ) : currentHistory.error ? (
+            <FeedbackState
+              kind="error"
+              title="Chưa mở được lịch sử"
+              message={currentHistory.error}
+            />
+          ) : history.length ? (
+            <div className="local-media-grid">
+              {history.map(({ media }) => (
+                <MediaCard
+                  key={media.id}
+                  item={media}
+                  fluid
+                  onPlay={(item) => void play(item)}
+                  onOpenDetails={(item) => router.push(`/media/${item.id}`)}
+                />
+              ))}
+            </div>
+          ) : (
+            <FeedbackState
+              kind="empty"
+              title="Lịch sử đang trống"
+              message="Phát một nội dung và bạn sẽ tìm thấy ở đây."
+            />
+          )}
+        </section>
+      )}
+      {showPlaylists && <PlaylistList key={playlistRevision} compact={tab !== "playlists"} />}
     </div>
   );
 }

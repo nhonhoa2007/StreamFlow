@@ -33,9 +33,9 @@ export function KkphimSavedMoviesView({
       <div className="mb-5 flex items-center gap-3">
         <Bookmark size={19} className="text-sf-focus" />
         <h2 id="kkphim-library-heading" className="text-xl font-semibold">
-          Saved KKPhim movies
+          Phim KKPhim đã lưu
         </h2>
-        <span className="ml-auto text-xs text-sf-text-muted">{items.length} movies</span>
+        <span className="ml-auto text-xs text-sf-text-muted">{items.length} phim</span>
       </div>
       {error && items.length > 0 && (
         <div role="alert" className="mb-4 flex items-center gap-2 text-sm text-sf-text-secondary">
@@ -46,16 +46,16 @@ export function KkphimSavedMoviesView({
             className="ml-auto inline-flex min-h-9 items-center gap-2 px-2 text-sf-focus"
             onClick={onRetry}
           >
-            <RotateCw size={15} /> Try again
+            <RotateCw size={15} /> Thử lại
           </button>
         </div>
       )}
       {loading && items.length === 0 ? (
-        <FeedbackState kind="loading" title="Loading saved KKPhim movies" />
+        <FeedbackState kind="loading" title="Đang tải phim KKPhim đã lưu" />
       ) : error && items.length === 0 ? (
         <FeedbackState
           kind="error"
-          title="Couldn't load saved KKPhim movies"
+          title="Chưa tải được phim KKPhim đã lưu"
           message={error}
           action={
             <button
@@ -63,55 +63,47 @@ export function KkphimSavedMoviesView({
               className="button-secondary inline-flex items-center gap-2"
               onClick={onRetry}
             >
-              <RotateCw size={15} /> Try again
+              <RotateCw size={15} /> Thử lại
             </button>
           }
         />
       ) : items.length === 0 ? (
         <FeedbackState
           kind="empty"
-          title="No KKPhim movies saved"
-          message="Your KKPhim list is empty."
+          title="Chưa có phim KKPhim đã lưu"
+          message="Lưu một bộ phim để tìm lại ở đây."
           action={
             <Link href="/kkphim" className="button-secondary">
-              Browse KKPhim
+              Khám phá KKPhim
             </Link>
           }
         />
       ) : (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-x-6 gap-y-5">
+        <div className="provider-grid">
           {items.map((item) => (
-            <article
-              key={`${item.provider}:${item.movieId}`}
-              className="overflow-hidden rounded-md border border-white/10 bg-sf-surface"
-            >
+            <article key={`${item.provider}:${item.movieId}`} className="provider-card">
               <Link
                 href={`/kkphim/${encodeURIComponent(item.slug)}?resume=1`}
                 className="group block"
                 aria-label={
                   item.progress
-                    ? `Resume ${item.title}, episode ${item.progress.episodeName}`
-                    : `Open ${item.title}`
+                    ? `Xem tiếp ${item.title}, tập ${item.progress.episodeName}`
+                    : `Chi tiết ${item.title}`
                 }
               >
-                <div className="relative aspect-[2/3] overflow-hidden bg-sf-elevated">
-                  {item.posterUrl ? (
-                    <img
-                      src={item.posterUrl}
-                      alt={`Poster for ${item.title}`}
-                      loading="lazy"
-                      referrerPolicy="no-referrer"
-                      className="h-full w-full object-cover transition-transform group-hover:scale-[1.03]"
-                    />
-                  ) : (
-                    <MediaArtwork title={item.title} type="VIDEO" className="h-full w-full" />
-                  )}
+                <div className="provider-poster">
+                  <MediaArtwork
+                    title={item.title}
+                    type="VIDEO"
+                    imageUrl={item.posterUrl}
+                    className="h-full w-full"
+                  />
                   <span className="absolute bottom-2 right-2 inline-flex size-9 items-center justify-center rounded-full bg-black/75 text-white">
                     <Play size={17} fill="currentColor" />
                   </span>
                 </div>
               </Link>
-              <div className="flex items-start gap-3 p-4">
+              <div className="flex items-start gap-2 py-2">
                 <div className="min-w-0 flex-1">
                   <Link
                     href={`/kkphim/${encodeURIComponent(item.slug)}?resume=1`}
@@ -129,9 +121,9 @@ export function KkphimSavedMoviesView({
                 </div>
                 <button
                   type="button"
-                  className="inline-flex size-9 shrink-0 items-center justify-center rounded border border-white/15 text-sf-text-muted hover:text-white disabled:opacity-50"
-                  aria-label={`Remove ${item.title} from saved movies`}
-                  title="Remove from saved movies"
+                  className="icon-button shrink-0 disabled:opacity-50"
+                  aria-label={`Bỏ lưu ${item.title}`}
+                  title="Bỏ lưu phim"
                   disabled={pendingIds.has(item.movieId)}
                   onClick={() => onRemove(item.movieId)}
                 >
@@ -178,7 +170,7 @@ export function KkphimSavedMovies() {
         setError("");
       } else {
         setLoaded((current) => (current.ownerId === ownerId ? current : { ownerId, items: [] }));
-        setError(result.error ?? "Your saved KKPhim movies could not be loaded.");
+        setError(result.error ?? "Chưa tải được phim KKPhim đã lưu.");
       }
       setLoading(false);
     },
@@ -212,7 +204,7 @@ export function KkphimSavedMovies() {
       }));
       setError("");
     } else {
-      setError(result.error ?? "This movie could not be removed. Please try again.");
+      setError(result.error ?? "Chưa bỏ lưu được phim này. Vui lòng thử lại.");
     }
   }
 

@@ -6,6 +6,7 @@ import {
   CreatorAnalyticsResponseSchema,
   SubmissionDetailSchema,
 } from "@streamflow/contracts";
+import { expectAccountState, openSignIn, signOutFromHeader } from "./ui-helpers";
 
 const video = "StreamFlow Demo Video";
 const audio = "StreamFlow Demo Audio";
@@ -14,13 +15,13 @@ const web = "http://127.0.0.1:13001";
 
 async function registerThroughWeb(page: Page) {
   const email = `${randomUUID()}@streamflow.test`;
-  await page.getByRole("button", { name: "Sign In", exact: true }).click();
+  await openSignIn(page);
   const auth = page.getByRole("dialog");
-  await auth.getByRole("button", { name: "Create account", exact: true }).click();
-  await auth.getByLabel("Email address").fill(email);
-  await auth.getByLabel("Password", { exact: true }).fill(`Smoke-${randomUUID()}-1`);
-  await auth.getByRole("button", { name: "Create your account", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await auth.getByRole("button", { name: "Đăng ký", exact: true }).click();
+  await auth.getByLabel("Email").fill(email);
+  await auth.getByLabel("Mật khẩu", { exact: true }).fill(`Smoke-${randomUUID()}-1`);
+  await auth.getByRole("button", { name: "Tạo tài khoản", exact: true }).click();
+  await expectAccountState(page, true);
   return email;
 }
 
@@ -34,12 +35,12 @@ async function signInAsDemoAdmin(page: Page) {
 
 async function signInThroughWeb(page: Page, email: string, password: string) {
   await page.goto("/");
-  await page.getByRole("button", { name: "Sign In", exact: true }).click();
+  await openSignIn(page);
   const auth = page.getByRole("dialog");
-  await auth.getByLabel("Email address").fill(email);
-  await auth.getByLabel("Password", { exact: true }).fill(password);
-  await auth.locator("form").getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await auth.getByLabel("Email").fill(email);
+  await auth.getByLabel("Mật khẩu", { exact: true }).fill(password);
+  await auth.locator("form").getByRole("button", { name: "Đăng nhập", exact: true }).click();
+  await expectAccountState(page, true);
 }
 
 async function expectCreatorStats(page: Page, mediaIds: string[]) {
@@ -86,7 +87,7 @@ async function expectCreatorStats(page: Page, mediaIds: string[]) {
 
 async function openSample(page: Page, title: string) {
   await page.goto(`/search?q=${encodeURIComponent(title)}`);
-  await page.getByRole("button", { name: `Open ${title}`, exact: true }).click();
+  await page.getByRole("button", { name: `Chi tiết ${title}`, exact: true }).click();
   await expect(page.getByRole("heading", { name: title, exact: true, level: 1 })).toBeVisible();
 }
 
@@ -125,12 +126,16 @@ function expireJwt(header: string) {
 
 test("a guest can discover and play the generated HLS video and audio", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Discover", exact: true })).toBeVisible();
+  await expect(
+    page
+      .getByRole("region", { name: "Lựa chọn cho tối nay", exact: true })
+      .getByRole("heading", { level: 1 }),
+  ).toBeVisible();
   await openSample(page, video);
-  await playSample(page, video, "Watch now", 0.1);
-  await page.getByRole("button", { name: "Stop playback" }).click();
+  await playSample(page, video, "Xem ngay", 0.1);
+  await page.getByRole("button", { name: "Dừng phát" }).click();
   await openSample(page, audio);
-  await playSample(page, audio, "Listen now", 0.1);
+  await playSample(page, audio, "Nghe ngay", 0.1);
 });
 
 test("an expired access token refreshes during a favorite and the user can resume playback", async ({
@@ -150,12 +155,12 @@ test("an expired access token refreshes during a favorite and the user can resum
   const refresh = page.waitForResponse(
     (response) => response.url().endsWith("/v1/auth/refresh") && response.status() === 200,
   );
-  await page.getByRole("button", { name: "My list", exact: true }).click();
+  await page.getByRole("button", { name: "Thêm vào thư viện", exact: true }).click();
   await refresh;
-  await expect(page.getByRole("button", { name: "Saved", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Đã lưu", exact: true })).toBeVisible();
   expect(favoriteRequests).toBe(2);
 
-  await playSample(page, video, "Watch now", 1);
+  await playSample(page, video, "Xem ngay", 1);
   let progressRequests = 0;
   await page.route("**/progress", (route) => {
     if (route.request().method() !== "PUT" || ++progressRequests !== 1) return route.continue();
@@ -170,18 +175,18 @@ test("an expired access token refreshes during a favorite and the user can resum
   const persisted = page.waitForResponse(
     (response) => response.url().endsWith("/progress") && response.ok(),
   );
-  await page.getByRole("button", { name: "Stop playback" }).click();
+  await page.getByRole("button", { name: "Dừng phát" }).click();
   await Promise.all([persisted, progressRefresh]);
   expect(progressRequests).toBeGreaterThanOrEqual(2);
   await page.reload();
   const resumed = page.waitForResponse(
     (response) => response.url().endsWith("/start") && response.ok(),
   );
-  await playSample(page, video, "Watch now", 1);
+  await playSample(page, video, "Xem ngay", 1);
   expect((await (await resumed).json()).positionMs).toBeGreaterThan(1000);
-  await page.getByRole("button", { name: "Stop playback" }).click();
-  await page.getByRole("button", { name: "Sign out" }).click();
-  await expect(page.getByRole("button", { name: "Sign In", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Dừng phát" }).click();
+  await signOutFromHeader(page);
+  await expectAccountState(page, false);
 });
 
 test("playlist changes recover from a stale reorder and persist through refresh", async ({
@@ -191,21 +196,21 @@ test("playlist changes recover from a stale reorder and persist through refresh"
   await page.goto("/playlists");
   await registerThroughWeb(page);
   const name = `Demo playlist ${randomUUID()}`;
-  await page.getByRole("button", { name: "New playlist" }).click();
-  await page.getByPlaceholder("Playlist name").fill(name);
-  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await page.getByRole("button", { name: "Tạo playlist" }).click();
+  await page.getByLabel("Tên playlist", { exact: true }).fill(name);
+  await page.getByRole("dialog").getByRole("button", { name: "Tạo", exact: true }).click();
   await expect(page.getByRole("link", { name, exact: true })).toBeVisible();
 
   for (const title of [video, audio]) {
     await openSample(page, title);
     await page.getByRole("button", { name: "Playlist", exact: true }).click();
     await page.getByRole("button", { name, exact: true }).click();
-    await expect(page.getByText("Added to playlist.")).toBeVisible();
+    await expect(page.getByText("Đã thêm vào playlist.")).toBeVisible();
   }
 
   await page.goto("/playlists");
   await page.getByRole("link", { name, exact: true }).click();
-  const moveAudio = page.getByRole("button", { name: `Move ${audio} up` });
+  const moveAudio = page.getByRole("button", { name: `Di chuyển ${audio} lên` });
   await page.route(
     "**/items/reorder",
     (route) =>
@@ -218,20 +223,20 @@ test("playlist changes recover from a stale reorder and persist through refresh"
   await moveAudio.click();
   await conflict;
   await expect(page.getByRole("main").getByRole("alert")).toContainText(
-    "changed in another session",
+    "đã thay đổi trong phiên khác",
   );
   await moveAudio.click();
-  await expect(page.getByRole("button", { name: `Move ${video} up` })).toBeEnabled();
+  await expect(page.getByRole("button", { name: `Di chuyển ${video} lên` })).toBeEnabled();
   await page.reload();
-  await expect(page.getByRole("button", { name: `Move ${audio} down` })).toBeEnabled();
+  await expect(page.getByRole("button", { name: `Di chuyển ${audio} xuống` })).toBeEnabled();
 
   await page
     .getByRole("listitem")
     .filter({ hasText: video })
-    .getByRole("button", { name: "Remove" })
+    .getByRole("button", { name: `Xóa ${video} khỏi playlist`, exact: true })
     .click();
-  await expect(page.getByRole("button", { name: `Move ${video} up` })).toHaveCount(0);
-  await page.getByRole("link", { name: "Playlists" }).click();
+  await expect(page.getByRole("button", { name: `Di chuyển ${video} lên` })).toHaveCount(0);
+  await page.getByRole("link", { name: "Quản lý playlist", exact: true }).click();
   let renameRequests = 0;
   await page.route("**/v1/playlists/*", (route) => {
     if (route.request().method() !== "PATCH" || ++renameRequests !== 1) return route.continue();
@@ -241,12 +246,12 @@ test("playlist changes recover from a stale reorder and persist through refresh"
     });
   });
   page.once("dialog", (dialog) => dialog.accept("Renamed demo playlist"));
-  await page.getByRole("button", { name: "Rename", exact: true }).click();
+  await page.getByRole("button", { name: /^Đổi tên / }).click();
   await expect(page.getByRole("link", { name: "Renamed demo playlist" })).toBeVisible();
   expect(renameRequests).toBe(2);
   page.once("dialog", (dialog) => dialog.accept());
-  await page.getByRole("button", { name: "Delete", exact: true }).click();
-  await expect(page.getByText("No playlists yet.")).toBeVisible();
+  await page.getByRole("button", { name: /^Xóa / }).click();
+  await expect(page.getByText("Chưa có playlist nào", { exact: true })).toBeVisible();
 });
 
 test("a creator previews a private upload, resubmits after rejection, and a stale reviewer refreshes before publishing", async ({
@@ -393,7 +398,7 @@ test("a creator previews a private upload, resubmits after rejection, and a stal
     const guest = await browser.newPage({ baseURL: web });
     try {
       await guest.goto(`/media/${upload.mediaId}`);
-      await playSample(guest, revised, "Watch now", 0.1);
+      await playSample(guest, revised, "Xem ngay", 0.1);
     } finally {
       await guest.close();
     }
@@ -465,8 +470,8 @@ test("a creator previews a private upload, resubmits after rejection, and a stal
       audioNotifications.getByText(`Upload published: ${audioTitle}`, { exact: true }),
     ).toBeVisible();
     await page.goto(`/media/${audioId}`);
-    await playSample(page, audioTitle, "Listen now", 0.1);
-    await page.getByRole("button", { name: "Stop playback" }).click();
+    await playSample(page, audioTitle, "Nghe ngay", 0.1);
+    await page.getByRole("button", { name: "Dừng phát" }).click();
 
     const audioManifestPath = `${api}/v1/playback/${audioId}/manifest`;
     const audioManifest = await request.get(audioManifestPath);
@@ -490,7 +495,7 @@ test("a creator previews a private upload, resubmits after rejection, and a stal
         exact: true,
       }),
     ).toHaveCount(0);
-    await page.getByRole("button", { name: "Sign out" }).click();
+    await signOutFromHeader(page);
     await expect(page.getByRole("region", { name: "Content stats" })).toHaveCount(0);
     await signInThroughWeb(page, otherCredentials.email, otherCredentials.password);
     await expectCreatorStats(page, []);

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useAuth } from "../lib/auth-context";
 export function AuthModal() {
   const { isAuthModalOpen, closeAuthModal, login, register } = useAuth();
+  const emailRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [isRegisterMode, setIsRegisterMode] = useState(false);
   const [email, setEmail] = useState("");
@@ -16,16 +17,14 @@ export function AuthModal() {
     if (!dialog) return;
     if (isAuthModalOpen && !dialog.open) {
       dialog.showModal();
+      emailRef.current?.focus({ preventScroll: true });
       setError("");
-    } else if (!isAuthModalOpen && dialog.open) dialog.close();
-  }, [isAuthModalOpen]);
-  useEffect(() => {
-    if (!isAuthModalOpen) return;
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = overflow;
-    };
+    } else if (!isAuthModalOpen && dialog.open) {
+      dialog.close();
+      setPassword("");
+      setIsRegisterMode(false);
+      setShowPassword(false);
+    }
   }, [isAuthModalOpen]);
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -37,7 +36,7 @@ export function AuthModal() {
     if (result.success) {
       setEmail("");
       setPassword("");
-    } else setError(result.error ?? "We couldn't sign you in. Please try again.");
+    } else setError(result.error ?? "Chưa đăng nhập được. Vui lòng thử lại.");
   }
   return (
     <dialog
@@ -49,26 +48,26 @@ export function AuthModal() {
       }}
       className="auth-dialog"
     >
-      <div className="relative p-7 sm:p-9">
+      <div className="relative p-5 sm:p-9">
         <button
           type="button"
-          aria-label="Close sign in"
+          aria-label="Đóng hộp đăng nhập"
           onClick={closeAuthModal}
           className="icon-button absolute right-3 top-3"
         >
           <X size={19} />
         </button>
-        <span className="mb-8 flex h-11 w-11 items-center justify-center rounded-lg bg-sf-accent/10 text-sm font-black text-sf-accent">
+        <span className="auth-badge mb-5 flex h-11 w-11 items-center justify-center rounded-lg bg-sf-accent text-sm font-black text-white">
           SF
         </span>
-        <p className="eyebrow mb-3">Make yourself at home</p>
-        <h2 id="auth-modal-title" className="font-display text-3xl">
-          {isRegisterMode ? "Your next chapter." : "Welcome back."}
+        <p className="eyebrow mb-3">Tài khoản StreamFlow</p>
+        <h2 id="auth-modal-title" className="font-display text-2xl font-bold sm:text-3xl">
+          {isRegisterMode ? "Tạo tài khoản" : "Chào mừng trở lại"}
         </h2>
-        <p className="mb-7 mt-3 text-xs leading-6 text-sf-text-muted">
+        <p className="mb-5 mt-2 text-sm leading-5 text-sf-text-muted">
           {isRegisterMode
-            ? "Keep your favorites close. Pick up wherever you left off."
-            : "Your collection is right where you left it."}
+            ? "Lưu phim, tạo playlist và tiếp tục xem trên thiết bị khác."
+            : "Đăng nhập để mở thư viện và tiếp tục xem."}
         </p>
         <div className="mb-6 grid grid-cols-2 rounded-lg bg-sf-base p-1">
           {[false, true].map((mode) => (
@@ -82,7 +81,7 @@ export function AuthModal() {
               }}
               className={`min-h-11 rounded-lg text-xs font-semibold ${isRegisterMode === mode ? "bg-sf-elevated text-white" : "text-sf-text-muted"}`}
             >
-              {mode ? "Create account" : "Sign in"}
+              {mode ? "Đăng ký" : "Đăng nhập"}
             </button>
           ))}
         </div>
@@ -100,9 +99,10 @@ export function AuthModal() {
               htmlFor="auth-email-input"
               className="mb-2 block text-xs font-semibold text-sf-text-secondary"
             >
-              Email address
+              Email
             </label>
             <input
+              ref={emailRef}
               id="auth-email-input"
               type="email"
               autoComplete="email"
@@ -118,7 +118,7 @@ export function AuthModal() {
               htmlFor="auth-password-input"
               className="mb-2 block text-xs font-semibold text-sf-text-secondary"
             >
-              Password
+              Mật khẩu
             </label>
             <div className="relative">
               <input
@@ -129,12 +129,12 @@ export function AuthModal() {
                 minLength={isRegisterMode ? 8 : undefined}
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
-                placeholder="Your password"
+                placeholder="Nhập mật khẩu"
                 className="h-12 w-full rounded-lg border border-white/10 bg-sf-base pl-4 pr-14 text-sm placeholder:text-sf-text-muted"
               />
               <button
                 type="button"
-                aria-label={showPassword ? "Hide password" : "Show password"}
+                aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
                 onClick={() => setShowPassword(!showPassword)}
                 className="icon-button absolute right-1 top-0.5"
               >
@@ -143,7 +143,7 @@ export function AuthModal() {
             </div>
             {isRegisterMode && (
               <p className="mt-2 text-[11px] text-sf-text-muted">
-                At least 8 characters, including a letter and a number.
+                Ít nhất 8 ký tự, gồm cả chữ và số.
               </p>
             )}
           </div>
@@ -152,7 +152,7 @@ export function AuthModal() {
             disabled={isSubmitting}
             className="button-primary w-full disabled:opacity-50"
           >
-            {isSubmitting ? "One moment…" : isRegisterMode ? "Create your account" : "Sign in"}
+            {isSubmitting ? "Đang xử lý…" : isRegisterMode ? "Tạo tài khoản" : "Đăng nhập"}
             {!isSubmitting && <ArrowUpRight size={16} />}
           </button>
         </form>

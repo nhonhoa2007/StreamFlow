@@ -6,6 +6,7 @@ import {
   StartPlaybackResponseSchema,
 } from "@streamflow/contracts";
 import { type StagingAccount, loopbackHttpsOrigin, stagingState } from "./staging-state";
+import { expectAccountState, openSignIn, signOutFromHeader } from "./ui-helpers";
 
 const state = stagingState();
 
@@ -24,11 +25,11 @@ function section(page: Page, name: string) {
 
 async function signIn(page: Page, owner: StagingAccount) {
   try {
-    await page.getByRole("button", { name: "Sign In", exact: true }).click();
+    await openSignIn(page);
     const dialog = page.getByRole("dialog");
-    await expect(dialog.getByLabel("Email address")).toBeVisible();
-    await dialog.getByLabel("Email address").fill(owner.email);
-    await dialog.getByLabel("Password", { exact: true }).fill(owner.password);
+    await expect(dialog.getByLabel("Email")).toBeVisible();
+    await dialog.getByLabel("Email").fill(owner.email);
+    await dialog.getByLabel("Mật khẩu", { exact: true }).fill(owner.password);
     const login = page.waitForResponse((response) =>
       apiResponse(response, "/v1/auth/login", "POST"),
     );
@@ -36,7 +37,7 @@ async function signIn(page: Page, owner: StagingAccount) {
       apiResponse(response, "/v1/library/favorites"),
     );
     const [, response, favoritesResponse] = await Promise.all([
-      dialog.locator("form").getByRole("button", { name: "Sign in", exact: true }).click(),
+      dialog.locator("form").getByRole("button", { name: "Đăng nhập", exact: true }).click(),
       login,
       favorites,
     ]);
@@ -45,7 +46,7 @@ async function signIn(page: Page, owner: StagingAccount) {
     if (result.user?.id !== owner.userId) throw new Error("Unexpected signed-in account.");
     if (!favoritesResponse.ok()) throw new Error("Could not load owned favorites.");
     await expect(dialog).not.toBeVisible();
-    await expect(page.getByRole("button", { name: "Sign out", exact: true }).first()).toBeVisible();
+    await expectAccountState(page, true);
   } catch {
     // Playwright fill() errors can include the submitted value. Replace those
     // errors and clear the page so failure context cannot retain the auth form.
@@ -58,9 +59,9 @@ async function signOut(page: Page) {
   const logout = page.waitForResponse((response) =>
     apiResponse(response, "/v1/auth/logout", "POST"),
   );
-  await page.getByRole("button", { name: "Sign out", exact: true }).first().click();
+  await signOutFromHeader(page);
   expect((await logout).ok(), "Real logout API response").toBe(true);
-  await expect(page.getByRole("button", { name: "Sign In", exact: true })).toBeVisible();
+  await expectAccountState(page, false);
 }
 
 test("deployed HTTPS guest, real HLS playback, resume, saved library, and account isolation", async ({
@@ -82,10 +83,14 @@ test("deployed HTTPS guest, real HLS playback, resume, saved library, and accoun
   });
   const homepage = await page.goto("/");
   expect(homepage?.status(), "Deployed guest homepage status").toBe(200);
-  await expect(page.getByRole("heading", { name: "Discover", exact: true })).toBeVisible();
-  const featured = page.getByRole("region", { name: "Featured title", exact: true });
-  await expect(featured.getByRole("heading", { level: 2 })).toBeVisible();
-  for (const name of ["Films", "Recently added"]) {
+  await expect(
+    page
+      .getByRole("region", { name: "Lựa chọn cho tối nay", exact: true })
+      .getByRole("heading", { level: 1 }),
+  ).toBeVisible();
+  const featured = page.getByRole("region", { name: "Lựa chọn cho tối nay", exact: true });
+  await expect(featured.getByRole("heading", { level: 1 })).toBeVisible();
+  for (const name of ["Phim", "Mới thêm"]) {
     const rail = page.getByRole("region", { name, exact: true });
     await expect(rail.getByRole("article").first()).toBeVisible();
   }
@@ -100,7 +105,7 @@ test("deployed HTTPS guest, real HLS playback, resume, saved library, and accoun
     true,
   );
   await expect(page.getByRole("heading", { name: state.media.title, level: 1 })).toBeVisible();
-  const saved = page.getByRole("button", { name: "Saved", exact: true });
+  const saved = page.getByRole("button", { name: "Đã lưu", exact: true });
   // Repeated runs remain useful: remove an existing saved flag through the UI.
   if (await saved.isVisible()) {
     const removed = page.waitForResponse((response) =>
@@ -112,7 +117,7 @@ test("deployed HTTPS guest, real HLS playback, resume, saved library, and accoun
   const favorite = page.waitForResponse((response) =>
     apiResponse(response, `/v1/media/${state.media.id}/favorite`, "POST"),
   );
-  await page.getByRole("button", { name: "My list", exact: true }).click();
+  await page.getByRole("button", { name: "Thêm vào thư viện", exact: true }).click();
   expect((await favorite).ok(), "Real favorite mutation").toBe(true);
   await expect(saved).toHaveAttribute("aria-pressed", "true");
 
@@ -134,7 +139,7 @@ test("deployed HTTPS guest, real HLS playback, resume, saved library, and accoun
   );
   await page
     .getByRole("button", {
-      name: state.media.type === "VIDEO" ? "Watch now" : "Listen now",
+      name: state.media.type === "VIDEO" ? "Xem ngay" : "Nghe ngay",
       exact: true,
     })
     .click();
@@ -153,7 +158,7 @@ test("deployed HTTPS guest, real HLS playback, resume, saved library, and accoun
   expect(loopbackHttpsOrigin(new URL(segmentResponse.url()).origin)).toBe(mediaOrigin);
 
   const player = page.getByRole("dialog");
-  const video = player.getByLabel(`Playback: ${state.media.title}`, { exact: true });
+  const video = player.getByLabel(`Đang phát: ${state.media.title}`, { exact: true });
   await expect
     .poll(() => page.locator("html").getAttribute("data-staging-trusted-playing"))
     .not.toBeNull();
@@ -182,7 +187,7 @@ test("deployed HTTPS guest, real HLS playback, resume, saved library, and accoun
   const stopProgress = page.waitForResponse((response) =>
     apiResponse(response, progressPath, "PUT"),
   );
-  await player.getByRole("button", { name: "Stop playback", exact: true }).click();
+  await player.getByRole("button", { name: "Dừng phát", exact: true }).click();
   expect((await stopProgress).ok()).toBe(true);
   await expect(player).not.toBeVisible();
 
@@ -199,12 +204,12 @@ test("deployed HTTPS guest, real HLS playback, resume, saved library, and accoun
   const ownedProgress = continued.items.find((item) => item.mediaId === state.media.id);
   expect(ownedProgress, "Owned progress must be available for UI resume").toBeDefined();
   await expect(
-    section(page, "History").getByRole("heading", { name: state.media.title }),
+    section(page, "Lịch sử").getByRole("heading", { name: state.media.title }),
   ).toBeVisible();
   await expect(
-    section(page, "Saved for later").getByRole("heading", { name: state.media.title }),
+    section(page, "Đã lưu trên StreamFlow").getByRole("heading", { name: state.media.title }),
   ).toBeVisible();
-  const continueRail = page.getByRole("region", { name: "Continue watching", exact: true });
+  const continueRail = page.getByRole("region", { name: "Xem tiếp", exact: true });
   const resumeStart = page.waitForResponse((response) =>
     apiResponse(response, `/v1/playback/${state.media.id}/start`, "POST"),
   );
@@ -214,7 +219,7 @@ test("deployed HTTPS guest, real HLS playback, resume, saved library, and accoun
       response.request().method() === "POST",
   );
   await continueRail
-    .getByRole("button", { name: `Play ${state.media.title}`, exact: true })
+    .getByRole("button", { name: `Phát ${state.media.title}`, exact: true })
     .first()
     .click();
   const resumed = StartPlaybackResponseSchema.parse(await (await resumeStart).json());
@@ -227,12 +232,10 @@ test("deployed HTTPS guest, real HLS playback, resume, saved library, and accoun
     .poll(() => video.evaluate((element: HTMLVideoElement) => element.currentTime))
     .toBeGreaterThanOrEqual((ownedProgress?.positionMs ?? 0) / 1000);
   const resumedPosition = await video.evaluate((element: HTMLVideoElement) => element.currentTime);
-  await player.getByRole("button", { name: "Stop playback", exact: true }).click();
+  await player.getByRole("button", { name: "Dừng phát", exact: true }).click();
   await signOut(page);
-  await expect(
-    page.getByRole("button", { name: "Sign in to your library", exact: true }),
-  ).toBeVisible();
-  await expect(section(page, "History")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Đăng nhập", exact: true })).toBeVisible();
+  await expect(section(page, "Lịch sử")).toHaveCount(0);
 
   const secondHistory = page.waitForResponse((response) =>
     apiResponse(response, "/v1/library/history"),
@@ -241,13 +244,13 @@ test("deployed HTTPS guest, real HLS playback, resume, saved library, and accoun
   const isolated = ContinueWatchingResponseSchema.parse(await (await secondHistory).json());
   expect(isolated.items.some((item) => item.mediaId === state.media.id)).toBe(false);
   await expect(
-    section(page, "History").getByRole("heading", { name: "Your history is empty", exact: true }),
+    section(page, "Lịch sử").getByRole("heading", { name: "Lịch sử đang trống", exact: true }),
   ).toBeVisible();
-  await expect(section(page, "History").getByText(state.media.title, { exact: true })).toHaveCount(
+  await expect(section(page, "Lịch sử").getByText(state.media.title, { exact: true })).toHaveCount(
     0,
   );
   await expect(
-    section(page, "Saved for later").getByText(state.media.title, { exact: true }),
+    section(page, "Đã lưu trên StreamFlow").getByText(state.media.title, { exact: true }),
   ).toHaveCount(0);
   await signOut(page);
   await testInfo.attach("sanitized-browser-evidence", {
@@ -276,20 +279,29 @@ test("deployed guest navigation fits a mobile viewport", async ({ page }, testIn
   await page.setViewportSize({ width: 390, height: 844 });
   const response = await page.goto("/");
   expect(response?.status()).toBe(200);
-  await expect(page.getByRole("heading", { name: "Discover", exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Open search", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Sign In", exact: true })).toBeVisible();
+  await expect(
+    page
+      .getByRole("region", { name: "Lựa chọn cho tối nay", exact: true })
+      .getByRole("heading", { level: 1 }),
+  ).toBeVisible();
+  await expect(
+    page
+      .getByRole("navigation", { name: "Điều hướng di động" })
+      .getByRole("link", { name: "Tìm kiếm", exact: true }),
+  ).toBeVisible();
+  await expectAccountState(page, false);
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
     "Mobile layout must not overflow horizontally",
   ).toBe(true);
   await page.screenshot({ path: testInfo.outputPath("guest-mobile.png"), fullPage: true });
-  await page.getByRole("link", { name: "Open search", exact: true }).click();
+  await page
+    .getByRole("navigation", { name: "Điều hướng di động" })
+    .getByRole("link", { name: "Tìm kiếm", exact: true })
+    .click();
   await expect(
-    page.getByRole("searchbox", { name: "Search the collection", exact: true }),
+    page.getByRole("searchbox", { name: "Tìm trong StreamFlow", exact: true }),
   ).toBeVisible();
   await page.goto("/library");
-  await expect(
-    page.getByRole("button", { name: "Sign in to your library", exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Đăng nhập", exact: true })).toBeVisible();
 });

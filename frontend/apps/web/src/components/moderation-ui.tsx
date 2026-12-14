@@ -65,7 +65,7 @@ export function ModerationPage({
   }
 
   return (
-    <div className="page-content mx-auto max-w-5xl">
+    <div lang="en" className="page-content mx-auto max-w-5xl">
       {back && (
         <Link
           href={back.href}

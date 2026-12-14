@@ -32,7 +32,7 @@ export function AdminMediaTable({
   );
   return (
     <div className="rounded-lg border border-white/10 bg-sf-surface p-5">
-      <div className="mb-5 flex flex-wrap gap-2" role="tablist">
+      <div className="mb-5 flex flex-wrap gap-2" role="tablist" aria-label="Media status">
         {["all", "draft", "ready", "processing", "failed"].map((value) => (
           <button
             key={value}
@@ -65,8 +65,8 @@ export function AdminMediaTable({
                 key={item.id}
                 className="flex flex-wrap items-center gap-3 border-t border-white/10 py-3"
               >
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">{item.title}</p>
+                <div className="min-w-0 basis-full wrap-anywhere sm:flex-1">
+                  <p className="text-sm font-medium">{item.title}</p>
                   <p className="text-xs text-sf-text-muted">
                     {item.type} · {item.status} · {item.slug}
                   </p>
@@ -80,7 +80,7 @@ export function AdminMediaTable({
                   <button
                     type="button"
                     onClick={() => onEdit(item)}
-                    className="p-2 text-sf-text-secondary"
+                    className="icon-button"
                     aria-label={`Edit ${item.title}`}
                   >
                     <Pencil size={15} />
@@ -89,7 +89,7 @@ export function AdminMediaTable({
                 <button
                   type="button"
                   onClick={() => onDelete(item)}
-                  className="p-2 text-rose-300"
+                  className="min-h-11 min-w-11 p-3 text-rose-300"
                   aria-label={`Delete ${item.title}`}
                 >
                   <Trash2 size={15} />

@@ -1,7 +1,8 @@
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fetchKkphimMovies } from "../lib/kkphim-api";
-import { KkphimHomeSection } from "./kkphim-home";
+import { KkphimHome, KkphimHomeSection } from "./kkphim-home";
 
 vi.mock("../lib/kkphim-api", () => ({ fetchKkphimMovies: vi.fn() }));
 beforeEach(() => vi.resetAllMocks());
@@ -33,6 +34,33 @@ describe("KKPhim home section", () => {
     expect(markup).toContain('href="/kkphim/hanh-trinh-1"');
     expect(markup).toContain('href="/kkphim/hanh-trinh-6"');
     expect(markup).not.toContain('href="/kkphim/hanh-trinh-7"');
+  });
+
+  it("uses a real provider movie as the feature without a local-media playback link", () => {
+    const markup = renderToStaticMarkup(
+      createElement(KkphimHome, {
+        featured: true,
+        items: [
+          {
+            id: "provider-1",
+            slug: "cau-chuyen",
+            title: "Câu chuyện từ nhà cung cấp",
+            originalTitle: "A Story",
+            posterUrl: "https://images.example.test/poster.jpg",
+            thumbnailUrl: "https://images.example.test/backdrop.jpg",
+            year: 2026,
+            quality: "HD",
+            language: "Vietsub",
+            currentEpisode: "Tập 1",
+          },
+        ],
+      }),
+    );
+    expect(markup).toContain("<h1");
+    expect(markup).toContain('href="/kkphim/cau-chuyen"');
+    expect(markup).toContain("Xem ngay");
+    expect(markup).not.toContain("/media/provider-1");
+    expect(markup).not.toContain("Hành tinh cát");
   });
 
   it("keeps a browse action available when KKPhim is unavailable", async () => {

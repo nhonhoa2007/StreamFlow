@@ -23,6 +23,7 @@ import {
   TrendingFeedResponseSchema,
 } from "@streamflow/contracts";
 import { discoveryFeed, recommendationFeed } from "../test-fixtures/discovery";
+import { expectAccountState, openSignIn, signOutFromHeader } from "./ui-helpers";
 
 // Declared fixture-backed browser tests: real Next pages/catalog/details and native
 // media events; discovery/auth/session HTTP is intercepted with canonical fixtures.
@@ -262,7 +263,7 @@ async function playRailItem(page: Page, item: MediaItem) {
   const rail = page.getByTestId("trending-rail");
   await rail.scrollIntoViewIfNeeded();
   await rail
-    .getByRole("button", { name: `Play ${item.title}`, exact: true })
+    .getByRole("button", { name: `Phát ${item.title}`, exact: true })
     .first()
     .click();
   return page.getByRole("dialog").locator("video");
@@ -273,7 +274,7 @@ test("the homepage shows ten ranked titles and counts one real rail view", async
   const state = await fixtureRail(page);
   await page.goto("/");
   const rail = page.getByTestId("trending-rail");
-  await expect(rail.getByRole("heading", { name: "Trending now", exact: true })).toBeVisible();
+  await expect(rail.getByRole("heading", { name: "Đang thịnh hành", exact: true })).toBeVisible();
   await expect(rail.locator("article")).toHaveCount(10);
   await expect(rail).not.toBeInViewport();
   expect(state.interactions).toHaveLength(0);
@@ -289,9 +290,9 @@ test("the homepage shows ten ranked titles and counts one real rail view", async
   await page.setViewportSize({ width: 1280, height: 900 });
   await rail.evaluate((element) => element.scrollIntoView({ block: "center" }));
   await settleFrames(page);
-  await rail.screenshot({ path: "/tmp/streamflow-p11-trending.png" });
-  await expect(page.getByRole("heading", { name: "Films", exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Recently added", exact: true })).toBeVisible();
+  await rail.screenshot({ path: test.info().outputPath("trending-rail.png") });
+  await expect(page.getByRole("heading", { name: "Phim", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Mới thêm", exact: true })).toBeVisible();
 });
 
 for (const fallbackReason of ["empty", "stale"] as const) {
@@ -301,10 +302,10 @@ for (const fallbackReason of ["empty", "stale"] as const) {
     await fixtureRail(page, { feed: discoveryFeed({ source: "recent", fallbackReason }) });
     await page.goto("/");
     const rail = page.getByTestId("trending-rail");
-    await expect(
-      rail.getByRole("heading", { name: "Recently published", exact: true }),
-    ).toBeVisible();
-    await expect(rail.getByRole("heading", { name: "Trending now", exact: true })).toHaveCount(0);
+    await expect(rail.getByRole("heading", { name: "Vừa phát hành", exact: true })).toBeVisible();
+    await expect(rail.getByRole("heading", { name: "Đang thịnh hành", exact: true })).toHaveCount(
+      0,
+    );
     await expect(rail.locator("article")).toHaveCount(10);
   });
 }
@@ -327,11 +328,13 @@ for (const authenticated of [false, true]) {
     );
     await page.goto("/");
     await loaded;
-    await expect(
-      page.getByRole("button", { name: authenticated ? "Sign out" : "Sign In", exact: true }),
-    ).toBeVisible();
+    await expectAccountState(page, authenticated);
     await expect(page.getByTestId("trending-rail")).toHaveCount(0);
-    await expect(page.getByRole("heading", { name: "Discover", exact: true })).toBeVisible();
+    await expect(
+      page
+        .getByRole("region", { name: "Lựa chọn cho tối nay", exact: true })
+        .getByRole("heading", { level: 1 }),
+    ).toBeVisible();
     expect(state.interactions).toHaveLength(0);
   });
 }
@@ -339,7 +342,7 @@ for (const authenticated of [false, true]) {
 test("a discovery outage leaves the rest of the homepage available", async ({ page }) => {
   await fixtureRail(page, { failFeed: true });
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Films", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Phim", exact: true })).toBeVisible();
   await expect(page.getByTestId("trending-rail")).toHaveCount(0);
 });
 
@@ -353,7 +356,7 @@ test("an account gets one personalized rail and attributes its native playback",
   await page.goto("/");
   const rail = page.getByTestId("trending-rail");
   await expect(rail).toHaveCount(1);
-  await expect(rail.getByRole("heading", { name: "For you", exact: true })).toBeVisible();
+  await expect(rail.getByRole("heading", { name: "Dành cho bạn", exact: true })).toBeVisible();
   expect(state.recommendationRequests).toEqual([`Bearer ${accountToken}`]);
   await page.setViewportSize({ width: 1280, height: 900 });
   await rail.evaluate((element) => element.scrollIntoView({ block: "center" }));
@@ -381,11 +384,11 @@ for (const [source, fallbackReason, experiment] of [
     const rail = page.getByTestId("trending-rail");
     await expect(
       rail.getByRole("heading", {
-        name: source === "trending" ? "Trending now" : "Recently published",
+        name: source === "trending" ? "Đang thịnh hành" : "Vừa phát hành",
         exact: true,
       }),
     ).toBeVisible();
-    await expect(rail.getByRole("heading", { name: "For you", exact: true })).toHaveCount(0);
+    await expect(rail.getByRole("heading", { name: "Dành cho bạn", exact: true })).toHaveCount(0);
   });
 }
 
@@ -430,7 +433,7 @@ test("discovery waits for account restoration before choosing its feed", async (
   } finally {
     releaseRestore();
   }
-  await expect(page.getByRole("heading", { name: "For you", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Dành cho bạn", exact: true })).toBeVisible();
   expect(state.recommendationRequests).toHaveLength(1);
   expect(publicRequests).toBe(0);
 });
@@ -452,16 +455,16 @@ test("logout removes a personalized rail while the guest feed is still loading",
     await route.fallback();
   });
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "For you", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Dành cho bạn", exact: true })).toBeVisible();
   try {
-    await page.getByRole("button", { name: "Sign out", exact: true }).click();
+    await signOutFromHeader(page);
     await expect.poll(() => guestRequested).toBe(true);
     await expect(page.getByTestId("trending-rail")).toHaveCount(0);
   } finally {
     releaseGuest();
   }
-  await expect(page.getByRole("heading", { name: "Trending now", exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "For you", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Đang thịnh hành", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Dành cho bạn", exact: true })).toHaveCount(0);
 });
 
 test("a late feed from the previous account cannot replace the next account's recommendations", async ({
@@ -498,12 +501,12 @@ test("a late feed from the previous account cannot replace the next account's re
   try {
     await page.goto("/");
     await expect.poll(() => firstRequested).toBe(true);
-    await page.getByRole("button", { name: "Sign out", exact: true }).click();
-    await page.getByRole("button", { name: "Sign In", exact: true }).click();
+    await signOutFromHeader(page);
+    await openSignIn(page);
     const dialog = page.getByRole("dialog");
-    await dialog.getByLabel("Email address").fill(secondAccount.user.email);
-    await dialog.getByLabel("Password", { exact: true }).fill("Fixture-password-1");
-    await dialog.locator("form").getByRole("button", { name: "Sign in", exact: true }).click();
+    await dialog.getByLabel("Email").fill(secondAccount.user.email);
+    await dialog.getByLabel("Mật khẩu", { exact: true }).fill("Fixture-password-1");
+    await dialog.locator("form").getByRole("button", { name: "Đăng nhập", exact: true }).click();
     const rail = page.getByTestId("trending-rail");
     await expect(
       rail.getByRole("heading", { name: second.items[0].title, exact: true }),
@@ -553,11 +556,11 @@ test("refreshing credentials for the same account keeps one feed and one visible
   await expect
     .poll(() => state.interactions.filter(({ type }) => type === "impression").length)
     .toBe(1);
-  await rail.getByRole("button", { name: `Save ${item.title}`, exact: true }).click();
+  await rail.getByRole("button", { name: `Lưu ${item.title}`, exact: true }).click();
   await expect.poll(() => favoriteRequests).toBe(2);
   await expect.poll(() => refreshes).toBe(2);
   await expect(
-    rail.getByRole("button", { name: `Remove ${item.title} from favorites`, exact: true }),
+    rail.getByRole("button", { name: `Bỏ lưu ${item.title}`, exact: true }),
   ).toBeVisible();
   expect(state.recommendationRequests).toHaveLength(1);
   expect(state.interactions.filter(({ type }) => type === "impression")).toHaveLength(1);
@@ -597,7 +600,7 @@ test("an account playback is confirmed only after native playing and once throug
     feed: discoveryFeed({ items: [item] }),
   });
   await page.goto("/");
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expectAccountState(page, true);
   const video = await playRailItem(page, item);
   try {
     await expect.poll(() => state.manifests.length).toBe(1);
@@ -636,7 +639,7 @@ test("blocked autoplay never produces a discovery playback confirmation", async 
     feed: discoveryFeed({ items: [item] }),
   });
   await page.goto("/");
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expectAccountState(page, true);
   const video = await playRailItem(page, item);
   await expect.poll(() => page.evaluate(() => window.__discoveryPlayAttempts)).toBeGreaterThan(0);
   await expect.poll(() => video.evaluate((element: HTMLVideoElement) => element.paused)).toBe(true);
@@ -658,15 +661,13 @@ for (const authenticated of [false, true]) {
       feed: discoveryFeed({ items: [item] }),
     });
     await page.goto("/");
-    await expect(
-      page.getByRole("button", { name: authenticated ? "Sign out" : "Sign In", exact: true }),
-    ).toBeVisible();
+    await expectAccountState(page, authenticated);
     const video = await playRailItem(page, item);
     await expect.poll(() => page.evaluate(() => window.__discoveryPlaying)).toBe(1);
     await expect.poll(() => state.confirmations.length).toBe(authenticated ? 1 : 0);
     const previousVideo = await video.elementHandle();
     if (!previousVideo) throw new Error("The first playback must have a media element");
-    await page.getByRole("button", { name: "Minimize player", exact: true }).click();
+    await page.getByRole("button", { name: "Thu nhỏ trình phát", exact: true }).click();
 
     let releaseManifest = () => {};
     let manifestRequested = false;
@@ -718,7 +719,7 @@ test("interaction and confirmation delivery failures never block native playback
     feed: discoveryFeed({ items: [item] }),
   });
   await page.goto("/");
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expectAccountState(page, true);
   const video = await playRailItem(page, item);
   await expect.poll(() => state.confirmations.length).toBe(1);
   await expect.poll(() => state.playbackActivities.length).toBe(1);
@@ -726,7 +727,12 @@ test("interaction and confirmation delivery failures never block native playback
     .poll(() => video.evaluate((element: HTMLVideoElement) => element.currentTime))
     .toBeGreaterThan(0.2);
   expect(await video.evaluate((element: HTMLVideoElement) => element.error)).toBeNull();
-  await expect(page.getByRole("button", { name: "Try again", exact: true })).toHaveCount(0);
+  await expect(
+    page
+      .getByRole("dialog")
+      .getByRole("alert")
+      .getByRole("button", { name: "Thử lại", exact: true }),
+  ).toHaveCount(0);
 });
 
 test("details retain a selected rail context once without attributing a later play", async ({
@@ -737,18 +743,18 @@ test("details retain a selected rail context once without attributing a later pl
   const feed = discoveryFeed({ items: [item] });
   const state = await fixtureRail(page, { authenticated: true, feed });
   await page.goto("/");
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expectAccountState(page, true);
   const rail = page.getByTestId("trending-rail");
-  await rail.getByRole("button", { name: `Open ${item.title}`, exact: true }).click();
+  await rail.getByRole("button", { name: `Chi tiết ${item.title}`, exact: true }).click();
   await expect(page).toHaveURL(/railSelection=[a-f\d-]{36}/);
   expect(page.url()).not.toContain(feed.trackingToken);
   await expect(
     page.getByRole("heading", { name: item.title, level: 1, exact: true }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Listen now", exact: true }).click();
+  await page.getByRole("button", { name: "Nghe ngay", exact: true }).click();
   await expect.poll(() => state.confirmations.length).toBe(1);
-  await page.getByRole("button", { name: "Stop playback", exact: true }).click();
-  await page.getByRole("button", { name: "Listen now", exact: true }).click();
+  await page.getByRole("button", { name: "Dừng phát", exact: true }).click();
+  await page.getByRole("button", { name: "Nghe ngay", exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.__discoveryPlaying)).toBeGreaterThan(1);
   await settleFrames(page);
   expect(state.starts).toHaveLength(2);
@@ -816,13 +822,13 @@ test("real-stack fallback records an impression, selection, and actual account p
       response.request().postDataJSON()?.token !== guestFeed.trackingToken,
   );
 
-  await page.getByRole("button", { name: "Sign In", exact: true }).click();
+  await openSignIn(page);
   const auth = page.getByRole("dialog");
-  await auth.getByRole("button", { name: "Create account", exact: true }).click();
-  await auth.getByLabel("Email address").fill(`${randomUUID()}@streamflow.test`);
-  await auth.getByLabel("Password", { exact: true }).fill(`Discovery-${randomUUID()}-1`);
-  await auth.getByRole("button", { name: "Create your account", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await auth.getByRole("button", { name: "Đăng ký", exact: true }).click();
+  await auth.getByLabel("Email").fill(`${randomUUID()}@streamflow.test`);
+  await auth.getByLabel("Mật khẩu", { exact: true }).fill(`Discovery-${randomUUID()}-1`);
+  await auth.getByRole("button", { name: "Tạo tài khoản", exact: true }).click();
+  await expectAccountState(page, true);
   const feed = RecommendationFeedResponseSchema.parse(await (await accountFeedResponse).json());
   if (
     process.env.RECOMMENDATIONS_ENABLED === "true" &&
@@ -838,9 +844,7 @@ test("real-stack fallback records an impression, selection, and actual account p
   const item = feed.items.find((item) => item.type === "AUDIO");
   if (!item) throw new Error("The demo fallback feed must include its published audio fixture");
   const rail = page.getByTestId("trending-rail");
-  await expect(
-    rail.getByRole("heading", { name: "Recently published", exact: true }),
-  ).toBeVisible();
+  await expect(rail.getByRole("heading", { name: "Vừa phát hành", exact: true })).toBeVisible();
   await rail.scrollIntoViewIfNeeded();
   const impression = await impressionResponse;
   expect(impression.ok()).toBe(true);
@@ -995,11 +999,11 @@ test("real-stack personalized recommendations follow each account's signals and 
     const received = page.waitForResponse(
       (response) => response.url().endsWith("/v1/discovery/recommendations") && response.ok(),
     );
-    await page.getByRole("button", { name: "Sign In", exact: true }).click();
+    await openSignIn(page);
     const auth = page.getByRole("dialog");
-    await auth.getByLabel("Email address").fill(owner.email);
-    await auth.getByLabel("Password", { exact: true }).fill(owner.password);
-    await auth.locator("form").getByRole("button", { name: "Sign in", exact: true }).click();
+    await auth.getByLabel("Email").fill(owner.email);
+    await auth.getByLabel("Mật khẩu", { exact: true }).fill(owner.password);
+    await auth.locator("form").getByRole("button", { name: "Đăng nhập", exact: true }).click();
     const response = await received;
     expect(response.headers()["cache-control"]).toBe("private, no-store");
     return RecommendationFeedResponseSchema.parse(await response.json());
@@ -1080,9 +1084,9 @@ test("real-stack personalized recommendations follow each account's signals and 
     });
     expect(firstFeed.items.map(({ id }) => id)).toEqual([firstPick]);
     const rail = page.getByTestId("trending-rail");
-    await expect(rail.getByRole("heading", { name: "For you", exact: true })).toBeVisible();
+    await expect(rail.getByRole("heading", { name: "Dành cho bạn", exact: true })).toBeVisible();
     await expect(
-      rail.getByRole("button", { name: `Play Second recommendation ${marker}`, exact: true }),
+      rail.getByRole("button", { name: `Phát Second recommendation ${marker}`, exact: true }),
     ).toHaveCount(0);
     const confirmation = page.waitForResponse((response) =>
       response.url().endsWith("/discovery-start"),
@@ -1099,9 +1103,9 @@ test("real-stack personalized recommendations follow each account's signals and 
     expect(confirmed.ok()).toBe(true);
     expect(DiscoveryEventResponseSchema.parse(await confirmed.json()).recorded).toBe(true);
     expect(confirmed.request().postDataJSON().token).toBe(firstFeed.trackingToken);
-    await page.getByRole("button", { name: "Stop playback" }).click();
-    await page.getByRole("button", { name: "Sign out" }).click();
-    await expect(rail.getByRole("heading", { name: "For you", exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "Dừng phát" }).click();
+    await signOutFromHeader(page);
+    await expect(rail.getByRole("heading", { name: "Dành cho bạn", exact: true })).toHaveCount(0);
 
     const secondFeed = await signIn(second);
     expect(secondFeed).toMatchObject({
@@ -1110,14 +1114,14 @@ test("real-stack personalized recommendations follow each account's signals and 
       fallbackReason: null,
     });
     expect(secondFeed.items.map(({ id }) => id)).toEqual([secondPick]);
-    await expect(rail.getByRole("heading", { name: "For you", exact: true })).toBeVisible();
+    await expect(rail.getByRole("heading", { name: "Dành cho bạn", exact: true })).toBeVisible();
     await expect(
       rail
-        .getByRole("button", { name: `Play Second recommendation ${marker}`, exact: true })
+        .getByRole("button", { name: `Phát Second recommendation ${marker}`, exact: true })
         .first(),
     ).toBeVisible();
     await expect(
-      rail.getByRole("button", { name: `Play First recommendation ${marker}`, exact: true }),
+      rail.getByRole("button", { name: `Phát First recommendation ${marker}`, exact: true }),
     ).toHaveCount(0);
 
     const current = await detail(secondPick, second.headers);
@@ -1141,11 +1145,9 @@ test("real-stack personalized recommendations follow each account's signals and 
       fallbackReason: "no_matches",
     });
     expect(fallback.items.map(({ id }) => id)).not.toContain(secondPick);
+    await expect(rail.getByRole("heading", { name: "Vừa phát hành", exact: true })).toBeVisible();
     await expect(
-      rail.getByRole("heading", { name: "Recently published", exact: true }),
-    ).toBeVisible();
-    await expect(
-      rail.getByRole("button", { name: `Play Second recommendation ${marker}`, exact: true }),
+      rail.getByRole("button", { name: `Phát Second recommendation ${marker}`, exact: true }),
     ).toHaveCount(0);
   } finally {
     const cleanup = await Promise.allSettled(

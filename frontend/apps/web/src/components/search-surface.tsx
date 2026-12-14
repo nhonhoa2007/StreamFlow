@@ -1,11 +1,11 @@
 "use client";
+
 import type { MediaItem } from "@streamflow/contracts";
 import { AudioLines, Film, Search, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { fetchMedia, searchMedia } from "../lib/media-api";
-
 import {
   type ClassificationFilter,
   type MediaFilter,
@@ -14,6 +14,8 @@ import {
 } from "../lib/search-state";
 import { FeedbackState } from "./feedback-state";
 import { InfiniteMediaGrid } from "./infinite-media-grid";
+import { SearchScope } from "./search-scope";
+
 export function SearchSurface({
   query,
   type,
@@ -42,6 +44,7 @@ export function SearchSurface({
   publishedBefore?: string;
 }) {
   const router = useRouter();
+  const searchInput = useRef<HTMLInputElement>(null);
   const [input, setInput] = useState(query);
   const [classificationInput, setClassificationInput] = useState(classification ?? "");
   const [sortInput, setSortInput] = useState<SearchSort>(sort ?? "recent");
@@ -56,22 +59,25 @@ export function SearchSurface({
   const classificationOptions = Array.from(
     new Set(items.flatMap((item) => item.classificationLabels ?? [])),
   ).sort();
-  if (classification && !classificationOptions.includes(classification)) {
+  if (classification && !classificationOptions.includes(classification))
     classificationOptions.unshift(classification);
-  }
-  const submitted = useRef(new Set<string>());
+  const submitted = useRef<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [loadedCount, setLoadedCount] = useState(items.length);
   useEffect(() => {
-    const key =
-      query +
-      (type ?? "") +
-      (classification ?? "") +
-      (sort ?? "recent") +
-      (minDurationMs ?? "") +
-      (maxDurationMs ?? "");
-    if (submitted.current.has(key)) submitted.current.delete(key);
-    else {
+    const key = searchHref(
+      query,
+      type,
+      classification,
+      sort,
+      minDurationMs,
+      maxDurationMs,
+      publishedAfter,
+      publishedBefore,
+    );
+    const ownChange = submitted.current === key;
+    submitted.current = null;
+    if (!ownChange) {
       setInput(query);
       setClassificationInput(classification ?? "");
       setSortInput(sort ?? "recent");
@@ -104,20 +110,18 @@ export function SearchSurface({
     const timer = setTimeout(
       () =>
         startTransition(() => {
-          submitted.current.add(input.trim() + (type ?? "") + classificationInput);
-          router.replace(
-            searchHref(
-              input,
-              type,
-              classificationInput,
-              sortInput,
-              Number(minDurationInput || 0) * 60000 || undefined,
-              Number(maxDurationInput || 0) * 60000 || undefined,
-              publishedAfterInput || undefined,
-              publishedBeforeInput || undefined,
-            ),
-            { scroll: false },
+          const href = searchHref(
+            input,
+            type,
+            classificationInput,
+            sortInput,
+            Number(minDurationInput || 0) * 60000 || undefined,
+            Number(maxDurationInput || 0) * 60000 || undefined,
+            publishedAfterInput || undefined,
+            publishedBeforeInput || undefined,
           );
+          submitted.current = href;
+          router.replace(href, { scroll: false });
         }),
       450,
     );
@@ -140,11 +144,20 @@ export function SearchSurface({
     publishedAfterInput,
     publishedBeforeInput,
   ]);
+  const filters = [
+    classification,
+    sort,
+    minDurationMs,
+    maxDurationMs,
+    publishedAfter,
+    publishedBefore,
+  ] as const;
   return (
-    <div className="page-content">
-      <h1 className="page-title mb-7">Search</h1>
+    <div className="page-content search-page">
+      <h1 className="page-title">Tìm một câu chuyện mới.</h1>
+      <SearchScope query={input} active="streamflow" />
       <form
-        className="relative mb-5 max-w-3xl"
+        className="search-form"
         onSubmit={(event) => {
           event.preventDefault();
           startTransition(() =>
@@ -163,175 +176,147 @@ export function SearchSurface({
           );
         }}
       >
-        <Search size={21} className="absolute left-5 top-5 text-sf-text-muted" />
+        <Search aria-hidden="true" size={24} />
         <input
-          aria-label="Search the collection"
+          ref={searchInput}
+          aria-label="Tìm trong StreamFlow"
           type="search"
           maxLength={100}
           value={input}
           onChange={(event) => setInput(event.target.value)}
-          placeholder="What are you in the mood for?"
-          className="h-16 w-full rounded-lg border border-white/15 bg-sf-surface pl-14 pr-14 text-base text-white placeholder:text-sf-text-muted"
+          placeholder="Tìm phim, audio, nghệ sĩ…"
         />
         {input && (
           <button
             type="button"
-            onClick={() => setInput("")}
-            aria-label="Clear search"
-            className="icon-button absolute right-2 top-2"
+            onClick={() => {
+              setInput("");
+              searchInput.current?.focus();
+            }}
+            aria-label="Xóa tìm kiếm"
+            className="icon-button"
           >
-            <X size={18} />
+            <X aria-hidden="true" size={24} />
           </button>
         )}
       </form>
-      <div className="mb-9 flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="flex items-center gap-2 text-xs text-sf-text-muted">
-            <span>Classification</span>
-            <select
-              aria-label="Classification filter"
-              value={classificationInput}
-              onChange={(event) => setClassificationInput(event.target.value)}
-              className="h-9 w-40 rounded-md border border-white/15 bg-sf-surface px-3 text-xs text-white placeholder:text-sf-text-muted"
-            >
-              <option value="">All labels</option>
-              {classificationOptions.map((label) => (
-                <option key={label} value={label}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label className="flex items-center gap-2 text-xs text-sf-text-muted">
-            <span>Sort</span>
-            <select
-              aria-label="Sort results"
-              value={sortInput}
-              onChange={(e) => setSortInput(e.target.value as SearchSort)}
-              className="h-9 rounded-md border border-white/15 bg-sf-surface px-3 text-xs text-white"
-            >
-              <option value="recent">Recent</option>
-              <option value="title_asc">Title A–Z</option>
-            </select>
-          </label>
-          <label className="flex items-center gap-2 text-xs text-sf-text-muted">
-            <span>Min minutes</span>
-            <input
-              aria-label="Minimum duration"
-              inputMode="numeric"
-              value={minDurationInput}
-              onChange={(e) => setMinDurationInput(e.target.value.replace(/\D/g, ""))}
-              className="h-9 w-20 rounded-md border border-white/15 bg-sf-surface px-2 text-xs text-white"
-            />
-          </label>
-          <label className="flex items-center gap-2 text-xs text-sf-text-muted">
-            <span>Max minutes</span>
-            <input
-              aria-label="Maximum duration"
-              inputMode="numeric"
-              value={maxDurationInput}
-              onChange={(e) => setMaxDurationInput(e.target.value.replace(/\D/g, ""))}
-              className="h-9 w-20 rounded-md border border-white/15 bg-sf-surface px-2 text-xs text-white"
-            />
-          </label>
-          <label className="flex items-center gap-2 text-xs text-sf-text-muted">
-            <span>Published after</span>
-            <input
-              aria-label="Published after"
-              type="date"
-              value={publishedAfterInput}
-              onChange={(e) => setPublishedAfterInput(e.target.value)}
-              className="h-9 rounded-md border border-white/15 bg-sf-surface px-2 text-xs text-white"
-            />
-          </label>
-          <label className="flex items-center gap-2 text-xs text-sf-text-muted">
-            <span>Published before</span>
-            <input
-              aria-label="Published before"
-              type="date"
-              value={publishedBeforeInput}
-              onChange={(e) => setPublishedBeforeInput(e.target.value)}
-              className="h-9 rounded-md border border-white/15 bg-sf-surface px-2 text-xs text-white"
-            />
-          </label>
+      <div className="search-filters">
+        <label>
+          <span>Phân loại</span>
+          <select
+            aria-label="Lọc phân loại"
+            value={classificationInput}
+            onChange={(event) => setClassificationInput(event.target.value)}
+          >
+            <option value="">Tất cả phân loại</option>
+            {classificationOptions.map((label) => (
+              <option key={label} value={label}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          <span>Sắp xếp</span>
+          <select
+            aria-label="Sắp xếp kết quả"
+            value={sortInput}
+            onChange={(event) => setSortInput(event.target.value as SearchSort)}
+          >
+            <option value="recent">Mới nhất</option>
+            <option value="title_asc">Tên A–Z</option>
+          </select>
+        </label>
+        <label>
+          <span>Từ phút</span>
+          <input
+            aria-label="Thời lượng tối thiểu"
+            inputMode="numeric"
+            value={minDurationInput}
+            onChange={(event) => setMinDurationInput(event.target.value.replace(/\D/g, ""))}
+          />
+        </label>
+        <label>
+          <span>Đến phút</span>
+          <input
+            aria-label="Thời lượng tối đa"
+            inputMode="numeric"
+            value={maxDurationInput}
+            onChange={(event) => setMaxDurationInput(event.target.value.replace(/\D/g, ""))}
+          />
+        </label>
+        <label>
+          <span>Đăng từ ngày</span>
+          <input
+            aria-label="Đăng từ ngày"
+            type="date"
+            value={publishedAfterInput}
+            onChange={(event) => setPublishedAfterInput(event.target.value)}
+          />
+        </label>
+        <label>
+          <span>Đăng trước ngày</span>
+          <input
+            aria-label="Đăng trước ngày"
+            type="date"
+            value={publishedBeforeInput}
+            onChange={(event) => setPublishedBeforeInput(event.target.value)}
+          />
+        </label>
+      </div>
+      <div className="section-heading">
+        <nav aria-label="Loại nội dung" className="browse-filters">
           <Link
-            href={searchHref(
-              query,
-              undefined,
-              classification,
-              sort,
-              minDurationMs,
-              maxDurationMs,
-              publishedAfter,
-              publishedBefore,
-            )}
+            href={searchHref(query, undefined, ...filters)}
             className="pill"
             aria-current={!type ? "page" : undefined}
           >
-            Everything
+            Tất cả
           </Link>
           <Link
-            href={searchHref(
-              query,
-              "VIDEO",
-              classification,
-              sort,
-              minDurationMs,
-              maxDurationMs,
-              publishedAfter,
-              publishedBefore,
-            )}
+            href={searchHref(query, "VIDEO", ...filters)}
             className="pill"
             aria-current={type === "VIDEO" ? "page" : undefined}
           >
-            <Film size={14} />
-            Films
+            <Film aria-hidden="true" size={18} />
+            Phim
           </Link>
           <Link
-            href={searchHref(
-              query,
-              "AUDIO",
-              classification,
-              sort,
-              minDurationMs,
-              maxDurationMs,
-              publishedAfter,
-              publishedBefore,
-            )}
+            href={searchHref(query, "AUDIO", ...filters)}
             className="pill"
             aria-current={type === "AUDIO" ? "page" : undefined}
           >
-            <AudioLines size={14} />
+            <AudioLines aria-hidden="true" size={18} />
             Audio
           </Link>
-        </div>
-        <p aria-live="polite" className="text-xs text-sf-text-muted">
+        </nav>
+        <p aria-live="polite" className="text-sm text-sf-text-muted">
           {pending
-            ? "Searching…"
+            ? "Đang tìm…"
             : query
-              ? `${items.length ? loadedCount : 0} titles loaded`
-              : "Explore the collection"}
+              ? `${items.length ? loadedCount : 0} nội dung đã tải`
+              : "Khám phá bộ sưu tập"}
         </p>
       </div>
       {error ? (
         <FeedbackState
           kind="error"
-          title="Search is taking a moment"
-          message="Please check your connection and try again."
+          title="Chưa tìm được nội dung"
+          message="Kiểm tra kết nối rồi thử lại."
           action={
             <button type="button" onClick={() => router.refresh()} className="button-secondary">
-              Try again
+              Thử lại
             </button>
           }
         />
       ) : items.length === 0 ? (
         <FeedbackState
           kind="empty"
-          title={query ? `No titles found for “${query}”` : "New discoveries are on their way"}
-          message="Try a different title or explore another collection."
+          title={query ? `Không tìm thấy nội dung cho “${query}”` : "Nội dung mới sẽ sớm có mặt"}
+          message="Thử tên khác hoặc tìm trong bộ sưu tập khác."
           action={
             <Link href="/search" className="button-secondary">
-              Explore all titles
+              Khám phá tất cả
             </Link>
           }
         />
@@ -345,6 +330,8 @@ export function SearchSurface({
               sort,
               minDurationMs,
               maxDurationMs,
+              publishedAfter,
+              publishedBefore,
               items,
               nextCursor,
               hasMore,
@@ -381,6 +368,12 @@ export function SearchSurface({
           />
         </div>
       )}
+      <aside className="surface-note">
+        <h2>Tìm trong đúng bộ sưu tập</h2>
+        <p>
+          Chọn StreamFlow để tìm video, audio và nghệ sĩ. Chọn KKPhim để tìm phim từ nhà cung cấp.
+        </p>
+      </aside>
     </div>
   );
 }

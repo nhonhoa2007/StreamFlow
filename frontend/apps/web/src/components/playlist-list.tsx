@@ -1,77 +1,162 @@
 "use client";
 
 import type { PlaylistSummary } from "@streamflow/contracts";
+import { ListMusic, Pencil, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useAuth } from "../lib/auth-context";
 import { createPlaylist, deletePlaylist, fetchPlaylists, updatePlaylist } from "../lib/media-api";
+import { FeedbackState } from "./feedback-state";
 import { PlaylistDialog } from "./playlist-dialog";
 
-export function PlaylistList() {
-  const { user, accessToken, openAuthModal } = useAuth();
+export function PlaylistList({ compact = false }: { compact?: boolean } = {}) {
+  const { user, accessToken, openAuthModal, isLoading } = useAuth();
+  if (isLoading) return <FeedbackState kind="loading" title="Đang tải playlist" />;
+  if (!user || !accessToken)
+    return (
+      <FeedbackState
+        kind="empty"
+        title="Playlist dành riêng cho bạn"
+        message="Đăng nhập để tạo và quản lý playlist."
+        action={
+          <button type="button" className="button-primary" onClick={openAuthModal}>
+            Đăng nhập
+          </button>
+        }
+      />
+    );
+  return <OwnedPlaylistList key={user.id} token={accessToken} compact={compact} />;
+}
+
+function OwnedPlaylistList({ token, compact }: { token: string; compact: boolean }) {
   const [items, setItems] = useState<PlaylistSummary[]>([]);
   const [error, setError] = useState<string>();
+  const [loading, setLoading] = useState(true);
+  const [revision, setRevision] = useState(0);
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: retry the same request on demand.
   useEffect(() => {
-    if (!accessToken) return;
-    void fetchPlaylists(accessToken).then((result) => {
-      setItems(result.data ?? []);
+    let active = true;
+    setLoading(true);
+    setError(undefined);
+    void fetchPlaylists(token).then((result) => {
+      if (!active) return;
+      if (result.data) setItems(result.data);
       setError(result.error);
+      setLoading(false);
     });
-  }, [accessToken]);
-  if (!user || !accessToken) {
-    return (
-      <p>
-        Please{" "}
-        <button type="button" onClick={openAuthModal}>
-          sign in
-        </button>{" "}
-        to manage playlists.
-      </p>
-    );
-  }
-  const token = accessToken;
+    return () => {
+      active = false;
+    };
+  }, [token, revision]);
   async function create(name: string) {
     const result = await createPlaylist(token, { name });
-    if (result.data) setItems((current) => [result.data as PlaylistSummary, ...current]);
-    else setError(result.error);
+    if (!result.data) return false;
+    setItems((current) => [result.data as PlaylistSummary, ...current]);
+    setError(undefined);
+    return true;
   }
   async function rename(playlist: PlaylistSummary) {
-    const name = window.prompt("Playlist name", playlist.name)?.trim();
-    if (!name || name === playlist.name) return;
+    const name = window.prompt("Tên playlist", playlist.name)?.trim();
+    if (!name || name === playlist.name || pendingId) return;
+    setPendingId(playlist.id);
     const result = await updatePlaylist(token, playlist.id, { name });
     if (result.data)
       setItems((current) =>
         current.map((item) => (item.id === playlist.id ? (result.data as PlaylistSummary) : item)),
       );
-    else setError(result.error);
+    setError(result.error);
+    setPendingId(null);
   }
   async function remove(playlist: PlaylistSummary) {
-    if (!window.confirm("Delete this playlist?")) return;
+    if (pendingId || !window.confirm("Xóa playlist này?")) return;
+    setPendingId(playlist.id);
     const result = await deletePlaylist(token, playlist.id);
-    if (result.error) setError(result.error);
-    else setItems((current) => current.filter((item) => item.id !== playlist.id));
+    if (!result.error) setItems((current) => current.filter((item) => item.id !== playlist.id));
+    setError(result.error);
+    setPendingId(null);
   }
   return (
-    <section>
-      <div className="flex items-center justify-between">
-        <h2>Your playlists</h2>
-        <PlaylistDialog onCreate={create} />
+    <section aria-label="Playlist của bạn" className="space-y-6">
+      <div className="section-heading">
+        <h2>Playlist của bạn</h2>
+        {compact ? (
+          <Link href="/playlists">Quản lý playlist</Link>
+        ) : (
+          <PlaylistDialog onCreate={create} />
+        )}
       </div>
-      {error && <p role="alert">{error}</p>}
-      {items.length === 0 ? (
-        <p>No playlists yet.</p>
+      {error && items.length > 0 && (
+        <p role="alert" className="text-sm text-sf-text-secondary">
+          {error}
+        </p>
+      )}
+      {loading && !items.length ? (
+        <FeedbackState kind="loading" title="Đang tải playlist" />
+      ) : error && !items.length ? (
+        <FeedbackState
+          kind="error"
+          title="Chưa tải được playlist"
+          message={error}
+          action={
+            <button
+              type="button"
+              className="button-secondary"
+              onClick={() => setRevision((current) => current + 1)}
+            >
+              Thử lại
+            </button>
+          }
+        />
+      ) : !items.length ? (
+        <FeedbackState
+          kind="empty"
+          title="Chưa có playlist nào"
+          message="Tạo một playlist để giữ những nội dung bạn muốn phát cùng nhau."
+        />
       ) : (
-        <ul>
-          {items.map((playlist) => (
-            <li key={playlist.id}>
-              <Link href={`/playlists/${playlist.id}`}>{playlist.name}</Link>{" "}
-              <small>{playlist.itemCount} items</small>{" "}
-              <button type="button" onClick={() => void rename(playlist)}>
-                Rename
-              </button>{" "}
-              <button type="button" onClick={() => void remove(playlist)}>
-                Delete
-              </button>
+        <ul className="playlist-grid">
+          {(compact ? items.slice(0, 3) : items).map((playlist) => (
+            <li key={playlist.id} className="playlist-card">
+              <div className="playlist-card-link relative">
+                <span className="playlist-cover">
+                  <ListMusic aria-hidden="true" size={28} />
+                </span>
+                <div className="min-w-0">
+                  <Link
+                    href={`/playlists/${playlist.id}`}
+                    className="block wrap-anywhere text-base font-semibold hover:underline after:absolute after:inset-0"
+                    aria-describedby={`count-${playlist.id}`}
+                  >
+                    {playlist.name}
+                  </Link>
+                  <p id={`count-${playlist.id}`} className="mt-1 text-xs text-sf-text-muted">
+                    {playlist.itemCount} nội dung
+                  </p>
+                </div>
+              </div>
+              {!compact && (
+                <div className="flex gap-1">
+                  <button
+                    type="button"
+                    className="icon-button"
+                    aria-label={`Đổi tên ${playlist.name}`}
+                    disabled={Boolean(pendingId)}
+                    onClick={() => void rename(playlist)}
+                  >
+                    <Pencil aria-hidden="true" size={18} />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-button"
+                    aria-label={`Xóa ${playlist.name}`}
+                    disabled={Boolean(pendingId)}
+                    onClick={() => void remove(playlist)}
+                  >
+                    <Trash2 aria-hidden="true" size={18} />
+                  </button>
+                </div>
+              )}
             </li>
           ))}
         </ul>

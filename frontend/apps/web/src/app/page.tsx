@@ -13,8 +13,8 @@ export default async function HomePage() {
       initialHasMore={data?.hasMore}
       error={error}
     >
-      <Suspense fallback={<KkphimHomeLoading />}>
-        <KkphimHomeSection />
+      <Suspense fallback={<KkphimHomeLoading featured={!data?.items.length} />}>
+        <KkphimHomeSection featured={!data?.items.length} />
       </Suspense>
     </CatalogView>
   );

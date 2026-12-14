@@ -98,10 +98,10 @@ export function TrendingRailView({ feed }: { feed: DiscoveryFeed }) {
       <MediaRail
         title={
           feed.source === "personalized"
-            ? "For you"
+            ? "Dành cho bạn"
             : feed.source === "trending"
-              ? "Trending now"
-              : "Recently published"
+              ? "Đang thịnh hành"
+              : "Vừa phát hành"
         }
         items={feed.items.slice(0, 10)}
         renderItem={(item) => (

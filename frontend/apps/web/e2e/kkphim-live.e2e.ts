@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { type Page, expect, test } from "@playwright/test";
 import { AuthResponseSchema, KkphimMovieDetailSchema } from "@streamflow/contracts";
+import { expectAccountState, openSignIn, signOutFromHeader } from "./ui-helpers";
 
 const api = "http://127.0.0.1:13000";
 const slug = process.env.STREAMFLOW_KKPHIM_LIVE_SLUG ?? "ke-hoach-cua-quy-du-phan-2";
@@ -26,18 +27,18 @@ async function openFirstEpisode(page: Page) {
 async function registerDemoAccount(page: Page) {
   const email = `kkphim-${randomUUID()}@streamflow.test`;
   const password = `Kkphim-${randomUUID()}-1`;
-  await page.getByRole("button", { name: "Sign In", exact: true }).click();
+  await openSignIn(page);
   const auth = page.getByRole("dialog");
-  await auth.getByRole("button", { name: "Create account", exact: true }).click();
-  await auth.getByLabel("Email address").fill(email);
-  await auth.getByLabel("Password", { exact: true }).fill(password);
+  await auth.getByRole("button", { name: "Đăng ký", exact: true }).click();
+  await auth.getByLabel("Email").fill(email);
+  await auth.getByLabel("Mật khẩu", { exact: true }).fill(password);
   const responsePromise = page.waitForResponse((response) =>
     response.url().endsWith("/v1/auth/register"),
   );
-  await auth.getByRole("button", { name: "Create your account", exact: true }).click();
+  await auth.getByRole("button", { name: "Tạo tài khoản", exact: true }).click();
   const response = await responsePromise;
   expect(response.ok()).toBe(true);
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expectAccountState(page, true);
   return AuthResponseSchema.parse(await response.json());
 }
 
@@ -82,9 +83,11 @@ test("saves KKPhim movies, resumes the saved episode, and keeps accounts isolate
   expect(progress.ok()).toBe(true);
 
   await page.goto("/library");
-  await expect(page.getByRole("heading", { name: "Saved KKPhim movies" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Phim KKPhim đã lưu", exact: true }),
+  ).toBeVisible();
   const resumeLink = page.getByRole("link", {
-    name: `Resume ${movie.title}, episode ${episode.name}`,
+    name: `Xem tiếp ${movie.title}, tập ${episode.name}`,
   });
   await expect(resumeLink).toBeVisible();
   await expect(page.getByText(`Tập ${episode.name} · 00:12`)).toBeVisible();
@@ -98,14 +101,16 @@ test("saves KKPhim movies, resumes the saved episode, and keeps accounts isolate
   expect((await resumeResponse.json()).positionMs).toBe(12_500);
   await expect(page.locator(playerSelector)).toBeVisible();
 
-  await page.getByRole("button", { name: "Sign out" }).click();
-  await expect(page.getByRole("button", { name: "Sign In", exact: true })).toBeVisible();
+  await signOutFromHeader(page);
+  await expectAccountState(page, false);
   await registerDemoAccount(page);
   await page.goto("/library");
-  await expect(page.getByRole("heading", { name: "Saved KKPhim movies" })).toBeVisible();
-  await expect(page.getByText("No KKPhim movies saved", { exact: true })).toBeVisible();
   await expect(
-    page.getByRole("link", { name: `Resume ${movie.title}, episode ${episode.name}` }),
+    page.getByRole("heading", { name: "Phim KKPhim đã lưu", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText("Chưa có phim KKPhim đã lưu", { exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: `Xem tiếp ${movie.title}, tập ${episode.name}` }),
   ).toHaveCount(0);
 });
 
@@ -132,7 +137,7 @@ test("plays real KKPhim HLS, switches episodes and servers, and opens the fallba
   await page.getByRole("button", { name: "Tìm phim", exact: true }).click();
   await page.locator(`a[href="/kkphim/${slug}"]`).click();
   await expect(page.getByRole("heading", { name: movie.title, level: 1 })).toBeVisible();
-  const poster = page.getByRole("img", { name: `Áp phích ${movie.title}` });
+  const poster = page.locator(".detail-feature .feature-art img");
   await expect
     .poll(() => poster.evaluate((image: HTMLImageElement) => image.naturalWidth))
     .toBeGreaterThan(0);
