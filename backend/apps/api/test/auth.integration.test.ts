@@ -1,21 +1,21 @@
 import "reflect-metadata";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
-import { type DatabaseHandle, createDatabase, runMigrations } from "@streamflow/database";
+import * as database from "@streamflow/database";
 import { type TestDatabaseInstance, startTestDatabase } from "@streamflow/database/test-helper";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { buildApp } from "../src/app.module.js";
 
 describe("Auth Endpoints & Token Lifecycle Integration Tests", () => {
   let testDb: TestDatabaseInstance;
-  let dbHandle: DatabaseHandle;
+  let dbHandle: database.DatabaseHandle;
   let app: NestFastifyApplication;
 
   const jwtSecret = "super-secret-jwt-key-with-at-least-32-chars!!";
 
   beforeAll(async () => {
     testDb = await startTestDatabase();
-    await runMigrations(testDb.databaseUrl);
-    dbHandle = createDatabase(testDb.databaseUrl);
+    await database.runMigrations(testDb.databaseUrl);
+    dbHandle = database.createDatabase(testDb.databaseUrl);
 
     app = await buildApp(
       {
@@ -107,6 +107,53 @@ describe("Auth Endpoints & Token Lifecycle Integration Tests", () => {
       const body = JSON.parse(res.body);
       expect(body.message).toMatch(/invalid email or password/i);
     });
+  });
+
+  it("rolls back registration when the initial session cannot be saved", async () => {
+    const payload = { email: "registration-rollback@example.test", password: "TestPassword123" };
+    const write = vi
+      .spyOn(database, "createRefreshSession")
+      .mockRejectedValueOnce(new Error("Write failed"));
+    try {
+      const response = await app.inject({ method: "POST", url: "/v1/auth/register", payload });
+      expect(write).toHaveBeenCalledOnce();
+      expect(response.statusCode).toBe(500);
+      expect(extractCookie(response)).toBe("");
+    } finally {
+      write.mockRestore();
+    }
+    const users = await dbHandle.client`SELECT id FROM users WHERE email = ${payload.email}`;
+    expect(users).toHaveLength(0);
+    const retry = await app.inject({ method: "POST", url: "/v1/auth/register", payload });
+    expect(retry.statusCode).toBe(201);
+  });
+
+  it("rolls back rotation when the replacement session cannot be saved", async () => {
+    const registration = await app.inject({
+      method: "POST",
+      url: "/v1/auth/register",
+      payload: { email: "rotation-rollback@example.test", password: "TestPassword123" },
+    });
+    expect(registration.statusCode).toBe(201);
+    const userId = registration.json().user.id;
+    const write = vi
+      .spyOn(database, "createRefreshSession")
+      .mockRejectedValueOnce(new Error("Write failed"));
+    try {
+      const response = await app.inject({
+        method: "POST",
+        url: "/v1/auth/refresh",
+        headers: { cookie: extractCookie(registration) },
+      });
+      expect(write).toHaveBeenCalledOnce();
+      expect(response.statusCode).toBe(500);
+      expect(extractCookie(response)).toBe("");
+    } finally {
+      write.mockRestore();
+    }
+    const rows =
+      await dbHandle.client`SELECT revoked_at FROM refresh_sessions WHERE user_id = ${userId}::uuid`;
+    expect([...rows]).toEqual([{ revoked_at: null }]);
   });
 
   describe("Token Rotation & Reuse Detection", () => {

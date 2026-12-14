@@ -47,28 +47,14 @@ export class AuthService {
     );
   }
 
-  async register(data: RegisterRequest): Promise<AuthSessionResult> {
-    const passwordHash = await hashPassword(data.password);
-
-    let user: Awaited<ReturnType<typeof createUser>>;
-    try {
-      user = await createUser(this.databaseHandle.db, {
-        email: data.email,
-        passwordHash,
-        role: "USER",
-      });
-    } catch (err: unknown) {
-      const code = (err as { code?: string })?.code;
-      if (code === "23505") {
-        throw new ConflictException("Email already registered");
-      }
-      throw err;
-    }
-
+  private async issueSession(
+    db: DatabaseHandle["db"],
+    user: AuthResponse["user"],
+  ): Promise<AuthSessionResult> {
     const { rawToken, tokenHash } = generateOpaqueToken();
     const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
 
-    await createRefreshSession(this.databaseHandle.db, {
+    await createRefreshSession(db, {
       userId: user.id,
       tokenHash,
       expiresAt,
@@ -87,6 +73,23 @@ export class AuthService {
       },
       rawRefreshToken: rawToken,
     };
+  }
+
+  async register(data: RegisterRequest): Promise<AuthSessionResult> {
+    const passwordHash = await hashPassword(data.password);
+
+    return this.databaseHandle.db.transaction(async (tx) => {
+      let user: Awaited<ReturnType<typeof createUser>>;
+      try {
+        user = await createUser(tx, { email: data.email, passwordHash, role: "USER" });
+      } catch (err: unknown) {
+        if ((err as { code?: string })?.code === "23505") {
+          throw new ConflictException("Email already registered");
+        }
+        throw err;
+      }
+      return this.issueSession(tx, user);
+    });
   }
 
   async login(data: LoginRequest): Promise<AuthSessionResult> {
@@ -100,28 +103,7 @@ export class AuthService {
       throw new UnauthorizedException("Invalid email or password");
     }
 
-    const { rawToken, tokenHash } = generateOpaqueToken();
-    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-
-    await createRefreshSession(this.databaseHandle.db, {
-      userId: user.id,
-      tokenHash,
-      expiresAt,
-    });
-
-    const accessToken = this.signAccessToken(user);
-
-    return {
-      response: {
-        accessToken,
-        user: {
-          id: user.id,
-          email: user.email,
-          role: user.role,
-        },
-      },
-      rawRefreshToken: rawToken,
-    };
+    return this.issueSession(this.databaseHandle.db, user);
   }
 
   async refresh(rawRefreshToken?: string): Promise<AuthSessionResult> {
@@ -130,54 +112,27 @@ export class AuthService {
     }
 
     const tokenHash = hashToken(rawRefreshToken);
-    const session = await findSessionByTokenHash(this.databaseHandle.db, tokenHash);
+    const result = await this.databaseHandle.db.transaction(async (tx) => {
+      const session = await findSessionByTokenHash(tx, tokenHash);
+      if (!session || session.expiresAt.getTime() < Date.now()) {
+        throw new UnauthorizedException("Invalid or expired refresh token");
+      }
 
-    if (!session || session.expiresAt.getTime() < Date.now()) {
-      throw new UnauthorizedException("Invalid or expired refresh token");
-    }
+      if (session.revokedAt !== null || !(await revokeSession(tx, session.id))) {
+        await revokeAllSessionsForUser(tx, session.userId);
+        // Commit the revocations before returning an authentication error.
+        return null;
+      }
 
-    if (session.revokedAt !== null) {
-      // Reuse detection: revoke all sessions for this user
-      await revokeAllSessionsForUser(this.databaseHandle.db, session.userId);
-      throw new UnauthorizedException("Token reuse detected. All sessions revoked.");
-    }
-
-    // Revoke current session atomically. A concurrent refresh must not be able
-    // to rotate the same refresh token twice.
-    const revoked = await revokeSession(this.databaseHandle.db, session.id);
-    if (!revoked) {
-      await revokeAllSessionsForUser(this.databaseHandle.db, session.userId);
-      throw new UnauthorizedException("Token reuse detected. All sessions revoked.");
-    }
-
-    const user = await findUserById(this.databaseHandle.db, session.userId);
-    if (!user) {
-      throw new UnauthorizedException("User not found");
-    }
-
-    // Issue new session
-    const { rawToken, tokenHash: newTokenHash } = generateOpaqueToken();
-    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-
-    await createRefreshSession(this.databaseHandle.db, {
-      userId: user.id,
-      tokenHash: newTokenHash,
-      expiresAt,
+      const user = await findUserById(tx, session.userId);
+      if (!user) throw new UnauthorizedException("User not found");
+      return this.issueSession(tx, user);
     });
 
-    const accessToken = this.signAccessToken(user);
-
-    return {
-      response: {
-        accessToken,
-        user: {
-          id: user.id,
-          email: user.email,
-          role: user.role,
-        },
-      },
-      rawRefreshToken: rawToken,
-    };
+    if (!result) {
+      throw new UnauthorizedException("Token reuse detected. All sessions revoked.");
+    }
+    return result;
   }
 
   async logout(rawRefreshToken?: string): Promise<void> {
