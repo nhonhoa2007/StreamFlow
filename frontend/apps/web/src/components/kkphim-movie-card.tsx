@@ -4,7 +4,11 @@ import { MediaArtwork } from "./media-artwork";
 
 export function KkphimMovieCard({ movie }: { movie: KkphimMovie }) {
   return (
-    <Link href={`/kkphim/${encodeURIComponent(movie.slug)}`} className="provider-card group">
+    <Link
+      prefetch={false}
+      href={`/kkphim/${encodeURIComponent(movie.slug)}`}
+      className="provider-card group"
+    >
       <div className="provider-poster">
         <MediaArtwork
           title={movie.title}
