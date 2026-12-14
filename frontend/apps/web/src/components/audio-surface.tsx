@@ -68,7 +68,7 @@ export function AudioSurface({
         <FeedbackState
           kind="error"
           title="Chưa tải được audio"
-          message={error}
+          message="Dịch vụ âm thanh đang tạm gián đoạn. Vui lòng thử lại sau."
           action={
             <button type="button" className="button-secondary" onClick={() => router.refresh()}>
               Thử lại

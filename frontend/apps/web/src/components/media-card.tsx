@@ -10,7 +10,7 @@ export function ClassificationLabels({ labels }: { labels?: readonly string[] })
   const visibleLabels = labels.slice(0, 3);
   const overflowCount = labels.length - visibleLabels.length;
   return (
-    <div className="mt-2 flex flex-wrap items-center gap-1" aria-label="Classifications">
+    <div className="mt-2 flex flex-wrap items-center gap-1" aria-label="Nhãn phân loại">
       {visibleLabels.map((label) => (
         <span
           key={label}
@@ -21,10 +21,10 @@ export function ClassificationLabels({ labels }: { labels?: readonly string[] })
       ))}
       {overflowCount > 0 && (
         <span
-          aria-label={`${overflowCount} more classification${overflowCount === 1 ? "" : "s"}`}
+          aria-label={`${overflowCount} nhãn phân loại khác`}
           className="text-[10px] text-sf-text-muted"
         >
-          +{overflowCount} more classification{overflowCount === 1 ? "" : "s"}
+          +{overflowCount} nhãn khác
         </span>
       )}
     </div>

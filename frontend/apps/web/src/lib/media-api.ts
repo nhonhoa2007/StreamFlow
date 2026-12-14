@@ -253,7 +253,7 @@ async function playlistRequest<T>(
         error:
           typeof json === "object" && json && "message" in json
             ? String((json as { message?: unknown }).message)
-            : "Request failed",
+            : "Chưa thực hiện được yêu cầu. Vui lòng thử lại.",
       };
     }
     const parsed = schema.safeParse(json);

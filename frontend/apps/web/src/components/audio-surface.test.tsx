@@ -31,6 +31,17 @@ describe("audio discovery", () => {
     expect(markup).toContain("Chưa có bản audio nào");
     expect(markup).not.toContain("<article");
   });
+  it("explains a service outage in Vietnamese and offers a retry", () => {
+    const markup = renderToStaticMarkup(
+      createElement(AudioSurface, {
+        initialItems: [],
+        error: "Media service is currently unavailable. Please try again later.",
+      }),
+    );
+    expect(markup).toContain("Dịch vụ âm thanh đang tạm gián đoạn.");
+    expect(markup).toContain("Thử lại");
+    expect(markup).not.toContain("Media service");
+  });
   it("never presents video records as audio tracks", () => {
     const markup = renderToStaticMarkup(
       createElement(AudioSurface, {

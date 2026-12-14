@@ -45,8 +45,8 @@ describe("media primitives", () => {
     expect(html).toContain("nature");
     expect(html).toContain("ocean");
     expect(html).not.toContain("long-form");
-    expect(html).toContain("+1 more classification");
-    expect(html).toContain('aria-label="1 more classification"');
+    expect(html).toContain("+1 nhãn khác");
+    expect(html).toContain('aria-label="1 nhãn phân loại khác"');
   });
 
   it("renders media cards without labels when classification is absent", () => {
@@ -64,6 +64,6 @@ describe("media primitives", () => {
     );
 
     expect(html).toContain("Ocean Signals");
-    expect(html).not.toContain("more classification");
+    expect(html).not.toContain("nhãn khác");
   });
 });

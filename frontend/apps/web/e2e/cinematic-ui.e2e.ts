@@ -370,7 +370,7 @@ test("long classification labels fit the media card and detail panel", async ({
     [`/media/${video.id}`, ".detail-feature .feature-copy"],
   ]) {
     await page.goto(url);
-    const tag = page.locator(`${container} [aria-label="Classifications"] span`).first();
+    const tag = page.locator(`${container} [aria-label="Nhãn phân loại"] span`).first();
     await expect(tag).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
     // Exercise the contract limit without editing the published demo media.
@@ -543,7 +543,28 @@ test("dismissing a pending playlist picker returns focus without duplicating the
   const queue = page.getByRole("button", { name: "Thêm vào hàng đợi", exact: true });
   await expect(queue).toBeFocused();
   release();
-  await expect(page.locator("dialog [aria-busy=false] [role=alert]")).toBeAttached();
+  await expect(page.locator("dialog [aria-busy=false] [role=alert]")).toHaveText(
+    "Chưa thực hiện được yêu cầu. Vui lòng thử lại.",
+  );
   await expect(queue).toBeFocused();
   expect(requests).toBe(1);
+});
+
+test("audio card and track titles have 44px touch targets", async ({ page, request }) => {
+  const { audio } = await publishedSamples(request);
+  await page.goto("/audio");
+  await page.evaluate(() => document.fonts.ready);
+  for (const width of [320, 390, 768]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expectNoOverflow(page);
+    for (const target of [
+      page.getByRole("button", { name: audio.title, exact: true }),
+      page.getByRole("link", { name: audio.title, exact: true }),
+    ]) {
+      await expect(target).toBeVisible();
+      const box = await target.boundingBox();
+      expect(box?.height).toBeGreaterThanOrEqual(44);
+      expect(box?.width).toBeGreaterThanOrEqual(44);
+    }
+  }
 });
