@@ -220,13 +220,21 @@ reports private. For an offline exercise, run the fixture tests alone with
 `node --test infra/monitoring/monitoring.test.mjs`.
 
 ```bash
-set -o pipefail
-node scripts/local-backup.mjs status | node infra/monitoring/backup-status.mjs local
-# Only when encrypted R2 copies are configured
-node scripts/offsite-backup.mjs status | node infra/monitoring/backup-status.mjs offsite
+(
+  set -o pipefail
+  local_rc=0
+  offsite_rc=0
+  node scripts/local-backup.mjs status | node infra/monitoring/backup-status.mjs local || local_rc=$?
+  printf 'local exit %d\n' "$local_rc"
+  # Omit the next two lines if encrypted R2 copies are not configured.
+  node scripts/offsite-backup.mjs status | node infra/monitoring/backup-status.mjs offsite || offsite_rc=$?
+  printf 'offsite exit %d\n' "$offsite_rc"
+  exit "$((local_rc != 0 ? local_rc : offsite_rc))"
+)
 ```
 
-Check each pipeline's exit status. The checker returns `0` for fresh results,
+The subshell prints each pipeline's exit status and returns the first nonzero
+status, or `0` if all checks pass. The checker returns `0` for fresh results,
 `1` for findings and `2` for unreadable JSON or an invalid scope. A failed
 producer leaves health unknown. Treat missing, incomplete or future-dated
 records as unresolved. Verify the clocks, timer activations and service
