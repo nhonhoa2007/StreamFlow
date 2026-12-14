@@ -1,6 +1,6 @@
 "use client";
 
-import type { MediaItem } from "@streamflow/contracts";
+import type { MediaItem, PaginatedMediaResponse } from "@streamflow/contracts";
 import { Heart, ListPlus, Play } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -8,6 +8,7 @@ import { useLibrary } from "../lib/library-context";
 import { fetchMedia } from "../lib/media-api";
 import { usePlayback } from "../lib/playback-context";
 import { useInfiniteMedia } from "../lib/use-infinite-media";
+import { usePageRetry } from "../lib/use-page-retry";
 import { FeedbackState } from "./feedback-state";
 import { InfiniteLoadingStatus } from "./infinite-loading-status";
 import { MediaArtwork } from "./media-artwork";
@@ -25,15 +26,45 @@ export function AudioSurface({
   initialHasMore?: boolean;
   error?: string;
 }) {
+  const { data, loading, retry } = usePageRetry("/audio", (signal) =>
+    fetchMedia(undefined, { type: "AUDIO", signal }),
+  );
+  if (error && !data) {
+    return (
+      <div className="page-content audio-page">
+        <h1 className="page-title">Audio</h1>
+        {loading ? (
+          <FeedbackState kind="loading" title="Đang tải lại audio" />
+        ) : (
+          <FeedbackState
+            kind="error"
+            title="Chưa tải được audio"
+            message="Dịch vụ âm thanh đang tạm gián đoạn. Vui lòng thử lại sau."
+            action={
+              <button type="button" className="button-secondary" onClick={retry}>
+                Thử lại
+              </button>
+            }
+          />
+        )}
+      </div>
+    );
+  }
+  return (
+    <AudioContent
+      initial={
+        data ?? { items: initialItems, nextCursor: initialNextCursor, hasMore: initialHasMore }
+      }
+    />
+  );
+}
+
+function AudioContent({ initial }: { initial: PaginatedMediaResponse }) {
   const router = useRouter();
   const { play, enqueue } = usePlayback();
   const { savedIds, pendingIds, toggle } = useLibrary();
   const pagination = useInfiniteMedia(
-    {
-      items: initialItems.filter((item) => item.type === "AUDIO"),
-      nextCursor: initialNextCursor,
-      hasMore: initialHasMore,
-    },
+    { ...initial, items: initial.items.filter((item) => item.type === "AUDIO") },
     (cursor, signal) => fetchMedia(undefined, { type: "AUDIO", cursor, signal, limit: 20 }),
   );
   const tracks = pagination.items.filter((item) => item.type === "AUDIO");
@@ -64,19 +95,7 @@ export function AudioSurface({
       ) : (
         <h1 className="page-title">Audio</h1>
       )}
-      {error && (
-        <FeedbackState
-          kind="error"
-          title="Chưa tải được audio"
-          message="Dịch vụ âm thanh đang tạm gián đoạn. Vui lòng thử lại sau."
-          action={
-            <button type="button" className="button-secondary" onClick={() => router.refresh()}>
-              Thử lại
-            </button>
-          }
-        />
-      )}
-      {!error && !tracks.length && (
+      {!tracks.length && (
         <FeedbackState
           kind="empty"
           title="Chưa có bản audio nào"
@@ -163,7 +182,7 @@ export function AudioSurface({
           </section>
         </>
       )}
-      {!error && <InfiniteLoadingStatus {...pagination} hasItems={tracks.length > 0} />}
+      <InfiniteLoadingStatus {...pagination} hasItems={tracks.length > 0} />
     </div>
   );
 }

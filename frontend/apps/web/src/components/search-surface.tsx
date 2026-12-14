@@ -12,6 +12,7 @@ import {
   type SearchSort,
   searchHref,
 } from "../lib/search-state";
+import { usePageRetry } from "../lib/use-page-retry";
 import { FeedbackState } from "./feedback-state";
 import { InfiniteMediaGrid } from "./infinite-media-grid";
 import { LinkProgress } from "./link-progress";
@@ -21,10 +22,10 @@ export function SearchSurface({
   query,
   type,
   classification,
-  items,
-  error,
-  nextCursor = null,
-  hasMore = false,
+  items: initialItems,
+  error: initialError,
+  nextCursor: initialNextCursor = null,
+  hasMore: initialHasMore = false,
   sort,
   minDurationMs,
   maxDurationMs,
@@ -57,6 +58,40 @@ export function SearchSurface({
   );
   const [publishedAfterInput, setPublishedAfterInput] = useState(publishedAfter ?? "");
   const [publishedBeforeInput, setPublishedBeforeInput] = useState(publishedBefore ?? "");
+  const filters = [
+    classification,
+    sort,
+    minDurationMs,
+    maxDurationMs,
+    publishedAfter,
+    publishedBefore,
+  ] as const;
+  const appliedHref = searchHref(query, type, ...filters);
+  function loadPage(cursor: string | undefined, signal: AbortSignal) {
+    const options = {
+      classification,
+      cursor,
+      limit: 20,
+      signal,
+      sort,
+      minDurationMs,
+      maxDurationMs,
+      publishedAfter,
+      publishedBefore,
+    };
+    return query
+      ? searchMedia(query, type, undefined, options)
+      : fetchMedia(undefined, { ...options, type });
+  }
+  const { data, loading, retry } = usePageRetry(initialError ? appliedHref : "", (signal) =>
+    loadPage(undefined, signal),
+  );
+  const error = !data && initialError;
+  const { items, nextCursor, hasMore } = data ?? {
+    items: initialItems,
+    nextCursor: initialNextCursor,
+    hasMore: initialHasMore,
+  };
   const classificationOptions = Array.from(
     new Set(items.flatMap((item) => item.classificationLabels ?? [])),
   ).sort();
@@ -69,15 +104,6 @@ export function SearchSurface({
   useEffect(() => {
     if (!error && !items.length) setLoadedItems(items);
   }, [error, items]);
-  const filters = [
-    classification,
-    sort,
-    minDurationMs,
-    maxDurationMs,
-    publishedAfter,
-    publishedBefore,
-  ] as const;
-  const appliedHref = searchHref(query, type, ...filters);
   const draftHref = searchHref(
     input,
     type,
@@ -268,17 +294,21 @@ export function SearchSurface({
                 : "Khám phá bộ sưu tập"}
         </p>
       </div>
-      {error && (
-        <FeedbackState
-          kind="error"
-          title="Chưa tìm được nội dung"
-          message="Kiểm tra kết nối rồi thử lại."
-          action={
-            <button type="button" onClick={() => router.refresh()} className="button-secondary">
-              Thử lại
-            </button>
-          }
-        />
+      {loading ? (
+        <FeedbackState kind="loading" title="Đang tải lại kết quả" />
+      ) : (
+        error && (
+          <FeedbackState
+            kind="error"
+            title="Chưa tìm được nội dung"
+            message="Kiểm tra kết nối rồi thử lại."
+            action={
+              <button type="button" onClick={retry} className="button-secondary">
+                Thử lại
+              </button>
+            }
+          />
+        )
       )}
       {!error && items.length === 0 && (
         <FeedbackState
@@ -303,32 +333,7 @@ export function SearchSurface({
             }
             enabled={!pending && !error}
             onItemsChange={error ? undefined : setLoadedItems}
-            loadPage={(cursor, signal) =>
-              query
-                ? searchMedia(query, type, undefined, {
-                    classification,
-                    cursor,
-                    limit: 20,
-                    sort,
-                    minDurationMs,
-                    maxDurationMs,
-                    publishedAfter,
-                    publishedBefore,
-                    signal,
-                  })
-                : fetchMedia(undefined, {
-                    type,
-                    classification,
-                    cursor,
-                    limit: 20,
-                    signal,
-                    sort,
-                    minDurationMs,
-                    maxDurationMs,
-                    publishedAfter,
-                    publishedBefore,
-                  })
-            }
+            loadPage={loadPage}
           />
         </div>
       )}

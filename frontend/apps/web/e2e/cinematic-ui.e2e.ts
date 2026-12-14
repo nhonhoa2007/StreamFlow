@@ -129,16 +129,15 @@ for (const width of [360, 390, 768, 1440]) {
   });
 }
 
-test("home retries a repeated 503 and paginates without replacing the mini-player", async ({
-  page,
-  request,
-}) => {
-  const { audio, video } = await publishedSamples(request);
-  await page.setViewportSize({ width: 390, height: 844 });
+async function openPlayerWithFailedCatalog(
+  page: Page,
+  audio: { id: string; title: string },
+  path: "/" | "/audio",
+) {
   // The initial catalog is fetched on the server, outside browser routing. Supply
   // its failed props on navigation, then exercise the actual browser requests.
   await page.route(
-    (url) => url.pathname === "/",
+    (url) => url.pathname === path,
     async (route) => {
       if (!route.request().headers().rsc) return route.continue();
       const response = await route.fetch();
@@ -157,6 +156,16 @@ test("home retries a repeated 503 and paginates without replacing the mini-playe
   await player.getByRole("button", { name: "Thu nhỏ trình phát" }).click();
   const mini = page.getByRole("complementary", { name: "Trình phát thu nhỏ" });
   await expect(mini).toBeVisible();
+  return { mini, media };
+}
+
+test("home retries a repeated 503 and paginates without replacing the mini-player", async ({
+  page,
+  request,
+}) => {
+  const { audio, video } = await publishedSamples(request);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { mini, media } = await openPlayerWithFailedCatalog(page, audio, "/");
   await page.getByRole("link", { name: "StreamFlow — Trang chủ", exact: true }).click();
   const alert = page.getByRole("alert").filter({ hasText: "Chưa tải được nội dung StreamFlow" });
   const retry = alert.getByRole("button", { name: "Thử lại", exact: true });
@@ -194,6 +203,137 @@ test("home retries a repeated 503 and paginates without replacing the mini-playe
   expect(cursors).toEqual([null, null, "next"]);
   await expect(mini).toBeVisible();
   expect(await media.evaluate((el) => el.isConnected)).toBe(true);
+});
+
+test("audio retries in place with its filter, cursor and mini-player at 320px", async ({
+  page,
+  request,
+}) => {
+  const { audio } = await publishedSamples(request);
+  await page.setViewportSize({ width: 320, height: 568 });
+  const { mini, media } = await openPlayerWithFailedCatalog(page, audio, "/audio");
+  const menu = await accountMenu(page);
+  await menu.getByRole("link", { name: "Audio", exact: true }).click();
+  const alert = page.getByRole("alert").filter({ hasText: "Chưa tải được audio" });
+  const retry = alert.getByRole("button", { name: "Thử lại" });
+  await expect(retry).toBeVisible();
+  const second = { ...audio, id: "00000000-1111-4000-8000-000000000009", title: "Bản tiếp theo" };
+  const calls: (string | null)[][] = [];
+  await page.route(
+    (url) => url.pathname === "/v1/media",
+    async (route) => {
+      const params = new URL(route.request().url()).searchParams;
+      const cursor = params.get("cursor");
+      calls.push([params.get("type"), cursor]);
+      if (calls.length === 1) return route.fulfill({ status: 503, json: {} });
+      return route.fulfill({
+        json: cursor
+          ? { items: [second], nextCursor: null, hasMore: false }
+          : { items: [audio], nextCursor: "next", hasMore: true },
+      });
+    },
+  );
+  await retry.press("Enter");
+  await expect.poll(() => calls.length).toBe(1);
+  await expect(retry).toBeVisible();
+  await retry.click();
+  await expect(page.locator(".audio-feature button")).toHaveText(`Nghe ${audio.title}`);
+  await expect(alert).toHaveCount(0);
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect(page.locator(".audio-track .track-title")).toHaveText([audio.title, second.title]);
+  expect(calls).toEqual([
+    ["AUDIO", null],
+    ["AUDIO", null],
+    ["AUDIO", "next"],
+  ]);
+  await expect(mini).toBeVisible();
+  expect(await media.evaluate((el) => el.isConnected)).toBe(true);
+});
+
+test("search retries the applied filters and preserves previous results until recovery", async ({
+  page,
+  request,
+}) => {
+  const { audio, video } = await publishedSamples(request);
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto("/search?q=StreamFlow%20Demo&sort=title_asc");
+  const titles = page.locator("article h3");
+  await expect(titles).toHaveText([audio.title, video.title]);
+  // Trigger an initial server validation error, then control the browser responses.
+  await page.getByLabel("Thời lượng tối đa", { exact: true }).fill("1441");
+  const retry = page.getByRole("alert").getByRole("button", { name: "Thử lại" });
+  await expect(retry).toBeVisible();
+  const calls: Record<string, string>[] = [];
+  await page.route(
+    (url) => url.pathname === "/v1/search",
+    async (route) => {
+      const params = new URL(route.request().url()).searchParams;
+      calls.push(Object.fromEntries(params));
+      if (calls.length === 1) return route.fulfill({ status: 503, json: {} });
+      return route.fulfill({ json: { items: [video], nextCursor: null, hasMore: false } });
+    },
+  );
+  await retry.press("Enter");
+  await expect.poll(() => calls.length).toBe(1);
+  await expect(retry).toBeVisible();
+  await expect(page.getByText("Kết quả trước đó: 2 nội dung")).toBeVisible();
+  await expect(titles).toHaveText([audio.title, video.title]);
+  await retry.press("Enter");
+  await expect(titles).toHaveText([video.title]);
+  await expect(page.getByText("1 nội dung đã tải")).toBeVisible();
+  await expect(retry).toHaveCount(0);
+  const filters = {
+    q: "StreamFlow Demo",
+    sort: "title_asc",
+    maxDurationMs: "86460000",
+    limit: "20",
+  };
+  expect(calls).toEqual([filters, filters]);
+  await page.getByLabel("Thời lượng tối đa", { exact: true }).fill("2");
+  await expect(titles).toHaveText([audio.title, video.title]);
+});
+
+test("KKPhim retries the requested query and page without a route refresh", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  // The server rejects page numbers above 10000 before contacting the provider.
+  await page.goto("/kkphim?q=Gió&page=10001");
+  const retry = page.getByRole("alert").getByRole("button", { name: "Thử lại" });
+  await expect(retry).toBeVisible();
+  const calls: Record<string, string>[] = [];
+  await page.route(
+    (url) => url.pathname === "/v1/kkphim/search",
+    async (route) => {
+      calls.push(Object.fromEntries(new URL(route.request().url()).searchParams));
+      const movie = {
+        id: "film-1",
+        slug: "gio",
+        title: "Gió",
+        originalTitle: "",
+        posterUrl: null,
+        thumbnailUrl: null,
+        year: 2026,
+        quality: "HD",
+        language: "",
+        currentEpisode: "",
+      };
+      await route.fulfill({
+        json: { items: [movie], page: 2, totalPages: 3, totalItems: 3, hasMore: true },
+      });
+    },
+  );
+  await retry.press("Enter");
+  await expect(page.locator(".provider-card h3")).toHaveText(["Gió"]);
+  await expect(retry).toHaveCount(0);
+  expect(calls).toEqual([{ q: "Gió", page: "10001" }]);
+  const pages = page.getByRole("navigation", { name: "Phân trang KKPhim" });
+  await expect(pages.getByRole("link", { name: "Trang 2" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(pages.getByRole("link", { name: "Sau" })).toHaveAttribute(
+    "href",
+    "/kkphim?q=Gi%C3%B3&page=3",
+  );
 });
 
 for (const width of [390, 1440]) {
