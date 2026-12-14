@@ -340,7 +340,7 @@ test("readiness timeout suppresses probe diagnostics and sanitizes the descripti
       },
     ),
     (error) => {
-      assert.match(error.message, /^Backup dependencies.*10ms/);
+      assert.equal(error.message, "Backup dependencies did not become ready within 10ms");
       for (const character of error.message) {
         const code = character.charCodeAt(0);
         assert.ok(code >= 32 && (code < 127 || code > 159), "timeout messages must omit controls");
@@ -353,6 +353,23 @@ test("readiness timeout suppresses probe diagnostics and sanitizes the descripti
       return true;
     },
   );
+});
+
+test("readiness timeouts keep visible text around terminal formatting", async () => {
+  for (const [description, label] of [
+    ["\u001b[31mDocker\u001b[0m\t\u001b]2;hidden title\u001b\\ready", "Docker ready"],
+    ["A\u001b]0;first\u0007B\u009d2;second\u009cC", "ABC"],
+    ["\u001b]0;title only\u0007", "Backup dependencies"],
+    ["Source\u001b]2;unfinished title", "Source"],
+  ]) {
+    await assert.rejects(
+      waitForReadiness(() => false, { timeoutMs: 0, description }),
+      {
+        code: "BACKUP_NOT_READY",
+        message: `${label} did not become ready within 0ms`,
+      },
+    );
+  }
 });
 
 test("readiness deadline aborts active probe work and clears its timer", async (t) => {

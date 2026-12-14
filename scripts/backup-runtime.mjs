@@ -6,6 +6,11 @@ import { promisify, stripVTControlCharacters } from "node:util";
 
 const exec = promisify(execFile);
 
+// Node 22 can leave part of an OSC title behind. Strip through BEL, ST or end of input first.
+const oscStart = "\u001b\\]|\u009d";
+const oscEnd = "\u0007|\u001b\\\\|\u009c";
+const oscSequence = new RegExp(`(?:${oscStart}).*?(?:${oscEnd}|$)`, "gs");
+
 export async function runWithLocks(lockPaths, executable, args, options = {}) {
   const { waitSeconds = 900, ...execOptions } = options;
   if (!Number.isFinite(waitSeconds) || waitSeconds < 0) {
@@ -71,10 +76,9 @@ export async function waitForReadiness(
     throw new TypeError("intervalMs must be a finite positive number");
   }
   if (typeof probe !== "function") throw new TypeError("probe must be a function");
+  const text = typeof description === "string" ? description : "Backup dependencies";
   let printableDescription = "";
-  for (const character of stripVTControlCharacters(
-    typeof description === "string" ? description : "Backup dependencies",
-  )) {
+  for (const character of stripVTControlCharacters(text.replace(oscSequence, ""))) {
     const code = character.charCodeAt(0);
     printableDescription += code < 32 || (code >= 127 && code <= 159) ? " " : character;
   }
