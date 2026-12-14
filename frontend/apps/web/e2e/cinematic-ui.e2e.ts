@@ -16,6 +16,16 @@ async function publishedSamples(request: APIRequestContext) {
   return { video, audio };
 }
 
+function maximumDuration(page: Page) {
+  return page.getByRole("main").getByRole("textbox", { name: "Thời lượng tối đa", exact: true });
+}
+
+function trackPlayButton(page: Page, title: string) {
+  return page
+    .getByRole("region", { name: "Danh sách phát", exact: true })
+    .getByRole("button", { name: `Nghe ${title}`, exact: true });
+}
+
 async function expectNoOverflow(page: Page) {
   expect(
     await page.evaluate(
@@ -93,11 +103,17 @@ for (const width of [360, 390, 768, 1440]) {
     });
 
     await page.goto("/audio");
+    const featuredTitle = await page
+      .getByRole("region", { name: "Danh sách phát", exact: true })
+      .getByRole("link")
+      .first()
+      .innerText();
     await expect(
       page
         .getByRole("region", { name: "Audio nổi bật", exact: true })
-        .getByRole("button", { name: `Nghe ${audio.title}`, exact: true }),
+        .getByRole("button", { name: `Nghe ${featuredTitle}`, exact: true }),
     ).toBeVisible();
+    await expect(trackPlayButton(page, audio.title)).toBeVisible();
     await expect(
       page.getByRole("button", { name: `Thêm ${audio.title} vào hàng đợi`, exact: true }),
     ).toBeEnabled();
@@ -260,7 +276,7 @@ test("search retries the applied filters and preserves previous results until re
   const titles = page.locator("article h3");
   await expect(titles).toHaveText([audio.title, video.title]);
   // Trigger an initial server validation error, then control the browser responses.
-  await page.getByLabel("Thời lượng tối đa", { exact: true }).fill("1441");
+  await maximumDuration(page).fill("1441");
   const retry = page.getByRole("alert").getByRole("button", { name: "Thử lại" });
   await expect(retry).toBeVisible();
   const calls: Record<string, string>[] = [];
@@ -289,7 +305,7 @@ test("search retries the applied filters and preserves previous results until re
     limit: "20",
   };
   expect(calls).toEqual([filters, filters]);
-  await page.getByLabel("Thời lượng tối đa", { exact: true }).fill("2");
+  await maximumDuration(page).fill("2");
   await expect(titles).toHaveText([audio.title, video.title]);
 });
 
@@ -501,10 +517,7 @@ for (const [width, height] of [
     const mini = page.getByRole("complementary", { name: "Trình phát thu nhỏ" });
     for (const playing of [false, true]) {
       if (playing) {
-        await page
-          .getByRole("region", { name: "Audio nổi bật" })
-          .getByRole("button", { name: `Nghe ${audio.title}` })
-          .click();
+        await trackPlayButton(page, audio.title).click();
         const dialog = page.getByRole("dialog", { name: audio.title });
         await dialog.getByRole("button", { name: "Tạm dừng", exact: true }).click();
         await dialog.getByRole("button", { name: "Thu nhỏ trình phát" }).click();
@@ -675,7 +688,7 @@ test("a failed search keeps only this page's previous results until recovery", a
   const expected = ["StreamFlow Demo Audio", "StreamFlow Demo Video"];
   await expect(titles).toHaveText(expected);
   // A duration above the catalog limit triggers a server-side validation error.
-  const maximum = page.getByLabel("Thời lượng tối đa", { exact: true });
+  const maximum = maximumDuration(page);
   await maximum.fill("1441");
   const error = page.getByRole("alert").filter({ hasText: "Chưa tìm được nội dung" });
   await expect(error.getByRole("button", { name: "Thử lại" })).toBeVisible();
@@ -717,10 +730,7 @@ for (const [width, height] of [
     const { audio } = await publishedSamples(request);
     await page.setViewportSize({ width, height });
     await page.goto("/audio");
-    await page
-      .getByRole("region", { name: "Audio nổi bật" })
-      .getByRole("button", { name: `Nghe ${audio.title}` })
-      .press("Enter");
+    await trackPlayButton(page, audio.title).press("Enter");
     const player = page.getByRole("dialog", { name: audio.title });
     await player.getByRole("button", { name: "Tạm dừng", exact: true }).click();
     const seek = player.getByRole("slider", { name: "Vị trí phát", exact: true });
