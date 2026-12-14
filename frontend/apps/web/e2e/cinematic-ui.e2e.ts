@@ -1,8 +1,8 @@
-import { type APIRequestContext, type Page, expect, test } from "@playwright/test";
+import { type APIRequestContext, type Locator, type Page, expect, test } from "@playwright/test";
 import { PaginatedMediaResponseSchema } from "@streamflow/contracts";
 import { accountMenu, expectAccountState } from "./ui-helpers";
 
-// Functional/layout checks use only the existing isolated demo and its real API.
+// The playlist test intercepts session and playlist reads to control response timing.
 // These fixtures are not imported into application code.
 const api = "http://127.0.0.1:13000";
 
@@ -17,9 +17,11 @@ async function publishedSamples(request: APIRequestContext) {
 }
 
 async function expectNoOverflow(page: Page) {
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
-    true,
-  );
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+    ),
+  ).toBe(true);
 }
 
 for (const width of [360, 390, 768, 1440]) {
@@ -202,6 +204,17 @@ for (const width of [390, 1440]) {
     await mini.getByRole("button", { name: `Mở trình phát ${audio.title}`, exact: true }).click();
     await expect(player).toBeVisible();
     expect(await media.evaluate((element, previous) => element === previous, identity)).toBe(true);
+    const title = mini.getByRole("button", { name: `Mở trình phát ${audio.title}`, exact: true });
+    await page.keyboard.press("Escape");
+    await expect(title).toBeFocused();
+    const opener =
+      width >= 1024 ? mini.getByRole("button", { name: "Mở trình phát", exact: true }) : title;
+    await opener.press("Enter");
+    await expect(player).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(opener).toBeFocused();
+    await opener.press("Enter");
+    await expect(player).toBeVisible();
     await player.getByRole("button", { name: "Dừng phát", exact: true }).click();
     await expect(mini).toHaveCount(0);
     await expect(player).not.toBeVisible();
@@ -239,7 +252,13 @@ for (const [width, height] of [
     expect(box.height).toBeLessThan(height);
     await page.screenshot({ path: testInfo.outputPath(`sign-in-${width}.png`) });
     await page.keyboard.press("Tab");
-    await expect(dialog.getByLabel("Mật khẩu", { exact: true })).toBeFocused();
+    const password = dialog.getByLabel("Mật khẩu", { exact: true });
+    await expect(password).toBeFocused();
+    if (width < height) {
+      await page.setViewportSize({ width: height, height: width });
+      await expectVisibleFocus(password);
+      await page.screenshot({ path: testInfo.outputPath(`password-landscape-${width}.png`) });
+    }
     await page.keyboard.press("Tab");
     await page.keyboard.press("Space");
     await expect(dialog.getByLabel("Mật khẩu", { exact: true })).toHaveAttribute("type", "text");
@@ -440,4 +459,91 @@ test("a failed search keeps only this page's previous results until recovery", a
   await page.reload();
   await expect(error).toBeVisible();
   await expect(titles).toHaveCount(0);
+});
+
+async function expectVisibleFocus(control: Locator) {
+  await expect(control).toBeFocused();
+  await expect
+    .poll(() =>
+      control.evaluate((element) => {
+        const bounds = element.closest("dialog")?.getBoundingClientRect();
+        const rect = element.getBoundingClientRect();
+        return bounds && rect.top >= bounds.top && rect.bottom <= bounds.bottom;
+      }),
+    )
+    .toBe(true);
+}
+
+for (const [width, height] of [
+  [320, 568],
+  [390, 844],
+]) {
+  test(`the focused seek slider stays in the player after rotating at ${width}px`, async ({
+    page,
+    request,
+  }, testInfo) => {
+    const { audio } = await publishedSamples(request);
+    await page.setViewportSize({ width, height });
+    await page.goto("/audio");
+    await page
+      .getByRole("region", { name: "Audio nổi bật" })
+      .getByRole("button", { name: `Nghe ${audio.title}` })
+      .press("Enter");
+    const player = page.getByRole("dialog", { name: audio.title });
+    await player.getByRole("button", { name: "Tạm dừng", exact: true }).click();
+    const seek = player.getByRole("slider", { name: "Vị trí phát", exact: true });
+    await seek.focus();
+    await page.setViewportSize({ width: height, height: width });
+    await expectVisibleFocus(seek);
+    await page.screenshot({ path: testInfo.outputPath(`seek-landscape-${width}.png`) });
+  });
+}
+
+test("dismissing a pending playlist picker returns focus without duplicating the request", async ({
+  page,
+  request,
+}) => {
+  const { video } = await publishedSamples(request);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route("**/v1/auth/refresh", (route) =>
+    route.fulfill({
+      json: {
+        accessToken: "fixture-only",
+        user: {
+          id: "00000000-1111-4000-8000-000000000202",
+          email: "fixture@example.test",
+          role: "USER",
+        },
+      },
+    }),
+  );
+  await page.route("**/v1/library/**", (route) => route.fulfill({ json: { items: [] } }));
+  let requests = 0;
+  let release = () => {};
+  const blocked = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/v1/playlists", async (route) => {
+    requests++;
+    await blocked;
+    await route.fulfill({ status: 503, json: {} });
+  });
+  await page.goto(`/media/${video.id}`);
+  await expectAccountState(page, true);
+  const trigger = page.getByRole("button", { name: "Playlist", exact: true });
+  const picker = page.getByRole("dialog", { name: "Thêm vào playlist" });
+  for (let i = 0; i < 2; i++) {
+    await trigger.press("Enter");
+    await expect(picker.getByText("Đang tải playlist…")).toBeVisible();
+    await expect.poll(() => requests).toBe(1);
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+  }
+  await page.keyboard.press("Shift+Tab");
+  const queue = page.getByRole("button", { name: "Thêm vào hàng đợi", exact: true });
+  await expect(queue).toBeFocused();
+  release();
+  await expect(page.locator("dialog [aria-busy=false] [role=alert]")).toBeAttached();
+  await expect(queue).toBeFocused();
+  expect(requests).toBe(1);
 });

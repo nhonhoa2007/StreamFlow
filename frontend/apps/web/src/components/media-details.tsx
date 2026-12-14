@@ -155,6 +155,7 @@ function PlaylistPicker({ mediaId }: { mediaId: string }) {
   async function open() {
     if (!accessToken) return openAuthModal();
     if (!dialog.current?.open) dialog.current?.showModal();
+    if (pending) return;
     setError(undefined);
     setMessage(undefined);
     setPlaylists(undefined);
@@ -180,7 +181,6 @@ function PlaylistPicker({ mediaId }: { mediaId: string }) {
         type="button"
         className="button-secondary"
         aria-haspopup="dialog"
-        disabled={pending}
         onClick={() => void open()}
       >
         <ListPlus size={18} aria-hidden="true" /> Playlist

@@ -7,6 +7,7 @@ import { attachHlsPlayback } from "../lib/hls-playback";
 import { fetchPlaybackManifest, updatePlaybackProgress } from "../lib/media-api";
 import { usePlayback } from "../lib/playback-context";
 import { ProgressSync } from "../lib/progress-sync";
+import { useDialogFocus } from "../lib/use-dialog-focus";
 import { MediaArtwork } from "./media-artwork";
 import { MediaControls } from "./media-controls";
 import { formatMediaDuration } from "./media-primitives";
@@ -16,6 +17,7 @@ export function PlayerShell() {
   const { state, mediaRef, dispatch, flushRef } = playback;
   const { accessToken } = useAuth();
   const dialogRef = useRef<HTMLDialogElement>(null);
+  useDialogFocus(dialogRef);
   const latest = useRef({ playback, accessToken });
   latest.current = { playback, accessToken };
   const hlsRef = useRef<ReturnType<typeof attachHlsPlayback> | null>(null);

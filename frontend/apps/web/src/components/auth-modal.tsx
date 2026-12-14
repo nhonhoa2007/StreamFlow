@@ -2,10 +2,12 @@
 import { ArrowUpRight, Eye, EyeOff, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useAuth } from "../lib/auth-context";
+import { useDialogFocus } from "../lib/use-dialog-focus";
 export function AuthModal() {
   const { isAuthModalOpen, closeAuthModal, login, register } = useAuth();
   const emailRef = useRef<HTMLInputElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
+  useDialogFocus(dialogRef);
   const [isRegisterMode, setIsRegisterMode] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");

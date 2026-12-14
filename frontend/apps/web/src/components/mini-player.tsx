@@ -1,11 +1,32 @@
 "use client";
 import { Maximize2, Pause, Play, SkipForward, X } from "lucide-react";
+import { type RefObject, useEffect, useRef } from "react";
 import { usePlayback } from "../lib/playback-context";
 import { MediaArtwork } from "./media-artwork";
 import { MediaControls, formatPlaybackTime } from "./media-controls";
 export function MiniPlayer() {
   const { state, dispatch, close, togglePlayback, playNext, mediaRef } = usePlayback();
   const item = state.currentItem;
+  const title = useRef<HTMLButtonElement>(null);
+  const expand = useRef<HTMLButtonElement>(null);
+  const opener = useRef<RefObject<HTMLButtonElement | null> | null>(null);
+  function openPlayer(button: RefObject<HTMLButtonElement | null>) {
+    opener.current = button;
+    dispatch({ type: "EXPAND", expanded: true });
+  }
+  useEffect(() => {
+    if (!item) opener.current = null;
+    if (state.expanded || !opener.current) return;
+    // The original opener unmounts on expansion. Wait for PlayerShell to close its dialog.
+    const frame = requestAnimationFrame(() => {
+      if (document.activeElement === document.body) {
+        const button = opener.current?.current;
+        (button?.getClientRects().length ? button : title.current)?.focus({ preventScroll: true });
+      }
+      opener.current = null;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [state.expanded, item]);
   if (!item || state.expanded) return null;
   return (
     <aside aria-label="Trình phát thu nhỏ" className="mini-player">
@@ -20,7 +41,8 @@ export function MiniPlayer() {
           <button
             type="button"
             aria-label={`Mở trình phát ${item.title}`}
-            onClick={() => dispatch({ type: "EXPAND", expanded: true })}
+            ref={title}
+            onClick={() => openPlayer(title)}
             className="block w-full truncate text-left text-sm font-semibold after:absolute after:inset-0"
           >
             {item.title}
@@ -67,7 +89,8 @@ export function MiniPlayer() {
       <button
         type="button"
         aria-label="Mở trình phát"
-        onClick={() => dispatch({ type: "EXPAND", expanded: true })}
+        ref={expand}
+        onClick={() => openPlayer(expand)}
         className="icon-button mini-expand"
       >
         <Maximize2 aria-hidden="true" size={20} />
