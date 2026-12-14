@@ -14,7 +14,7 @@ export function ClassificationLabels({ labels }: { labels?: readonly string[] })
       {visibleLabels.map((label) => (
         <span
           key={label}
-          className="rounded border border-white/10 px-2 py-0.5 text-[10px] text-sf-text-secondary"
+          className="wrap-anywhere rounded border border-white/10 px-2 py-0.5 text-[10px] text-sf-text-secondary"
         >
           {label}
         </span>

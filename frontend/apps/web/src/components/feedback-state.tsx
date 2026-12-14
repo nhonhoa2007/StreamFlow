@@ -22,7 +22,7 @@ export function FeedbackState({
         size={20}
         className={`mb-3 text-sf-text-muted ${kind === "loading" ? "animate-spin" : ""}`}
       />
-      <h3 className="text-sm font-semibold text-sf-text-primary">{title}</h3>
+      <h3 className="wrap-anywhere text-sm font-semibold text-sf-text-primary">{title}</h3>
       {message && <p className="mt-1 max-w-md text-xs leading-5 text-sf-text-muted">{message}</p>}
       {action && <div className="mt-4">{action}</div>}
     </div>

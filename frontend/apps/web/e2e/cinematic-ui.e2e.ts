@@ -323,3 +323,59 @@ for (const [width, height] of [
     await expect(page).toHaveURL("/");
   });
 }
+
+for (const width of [320, 390, 768]) {
+  test(`long search queries wrap in the empty state at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const query = "a".repeat(100);
+    await page.goto(`/search?type=VIDEO&q=${query}`);
+    const heading = page.getByRole("heading", { name: `Không tìm thấy nội dung cho “${query}”` });
+    await expect(heading).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    await expectNoOverflow(page);
+    expect(
+      await heading.evaluate(
+        (el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight,
+      ),
+    ).toBe(true);
+  });
+}
+
+test("long classification labels fit the media card and detail panel", async ({
+  page,
+  request,
+}) => {
+  const { video } = await publishedSamples(request);
+  for (const [url, container] of [
+    ["/search?type=VIDEO&q=StreamFlow%20Demo", "article"],
+    [`/media/${video.id}`, ".detail-feature .feature-copy"],
+  ]) {
+    await page.goto(url);
+    const tag = page.locator(`${container} [aria-label="Classifications"] span`).first();
+    await expect(tag).toBeVisible();
+    await page.evaluate(() => document.fonts.ready);
+    // Exercise the contract limit without editing the published demo media.
+    const label = "w".repeat(64);
+    await tag.evaluate((el, text) => {
+      el.textContent = text;
+    }, label);
+    for (const width of [320, 390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 844 });
+      await expect(tag).toHaveText(label);
+      await expectNoOverflow(page);
+      expect(
+        await tag.evaluate((el, selector) => {
+          const parent = el.closest(selector)?.getBoundingClientRect();
+          const box = el.getBoundingClientRect();
+          return (
+            parent &&
+            box.left >= parent.left &&
+            box.right <= parent.right &&
+            el.scrollWidth <= el.clientWidth &&
+            el.scrollHeight <= el.clientHeight
+          );
+        }, container),
+      ).toBe(true);
+    }
+  }
+});
