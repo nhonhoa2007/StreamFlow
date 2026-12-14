@@ -10,7 +10,8 @@
 ## 1. Service Level Objectives (SLOs)
 
 - **Recovery Point Objective (RPO):** Maximum allowable data loss is **1 hour**.
-  - *Mechanism:* Continuous WAL (Write-Ahead Log) archiving paired with automated daily logical dumps.
+  - PITR uses daily verified physical bases and continuous WAL (Write-Ahead Log)
+    archiving. The daily logical dumps support separate logical restores.
 - **Recovery Time Objective (RTO):** Service restoration within **30 minutes** of incident declaration.
   - *Mechanism:* Automated Docker/Kubernetes containerized restoration procedures and scripted verification drills.
 
@@ -91,13 +92,10 @@ required segment across retained bases, compares segment positions across
 timelines, and preserves timeline history. It is never based on file age alone.
 Unknown directories and incomplete sets are preserved for investigation.
 
-For an isolated PITR, copy a verified `base` into a new PostgreSQL 16 data volume;
-mount the archive read-only and set `restore_command` to decompress
-`/archive/wal/%f.gz` into `%p`, plus an explicit `recovery_target_name` or
-`recovery_target_time`, `recovery_target_action=promote`, and `recovery.signal`.
-Disable archiving in the test target and keep it off the source application's
-network. Verify a committed write after the base is recovered and a write after
-the target is absent. Never restore over the running source data volume.
+On the source, the overlay binds `${STREAMFLOW_LOCAL_BACKUP_DIR}/postgres` to
+`/backups`. PostgreSQL passes `%p`, `%f` and `/backups/wal` to the script, which
+publishes `/backups/wal/%f.gz`. [Playbook A](#31-playbook-a-point-in-time-recovery-pitr-for-accidental-data-loss)
+uses a separate read-only mount on the recovery target.
 
 ### 2.3 Schedules, bucket snapshots and operations
 
@@ -211,24 +209,58 @@ separate machine.
 ## 3. Step-by-Step Restoration Playbooks
 
 ### 3.1 Playbook A: Point-in-Time Recovery (PITR) for Accidental Data Loss
-Use case: An accidental `DROP TABLE` or corrupt batch operation occurred at 14:32 UTC.
+Suppose a bad batch committed at 14:32 UTC. Record the incident time, choose
+the last safe target in UTC and identify writes on both sides of it. The time
+below is an example. **Skip step 1 for drills and host-loss restores.**
 
-1. Stop application traffic to prevent further mutations:
+1. For a live local staging incident only, fence external writers and suspend
+   migrations. Confirm Docker context `default`, project `streamflow-staging`
+   and the protected state directory. The helper selects
+   `infra/compose/compose.staging.yaml` and adds
+   `infra/compose/compose.staging.backup.yaml` when
+   `backups/automated/enabled` exists. Confirm the enabled overlay and running
+   archiver before relying on local WAL. Stop ingress and application services
+   while leaving PostgreSQL and its archive intact.
    ```bash
-   docker compose -f infra/compose/compose.stage-b.yaml stop api-1 api-2 media-worker event-relay analytics-consumer
+   bash scripts/local-staging.sh compose config --services
+   bash scripts/local-staging.sh compose stop nginx web api-1 api-2 media-worker event-relay analytics-consumer
    ```
-2. Restore the latest physical base backup (`pg_basebackup`) into a clean database data directory.
-3. Configure `recovery.signal` and `postgresql.conf` parameters:
+2. Preserve the source data volume and a stable copy of the required backup
+   set and WAL before retention can prune them. Mount the protected
+   `backups/automated/postgres` tree (or `/private/restore/postgres` from
+   Playbook B) **read-only at `/archive`** on an isolated PostgreSQL 16
+   target with no network or published ports. Use the matching source image
+   and the postgres identity. Select a `COMPLETE` set in
+   `/archive/database/<UTC-ID>` whose `metadata.json` confirms the correct
+   cluster and completion **before** the target. Check the start WAL against
+   `base/backup_label` and confirm continuous WAL and timeline history through
+   the target. Stop if the required archive is incomplete or corrupt.
+3. Run `pg_verifybackup --exit-on-error` on the selected `base` directory.
+   Copy its contents, preserving ownership and permissions, into a **new,
+   empty** data volume at `/var/lib/postgresql/data`. Never attach the source
+   data volume or use `database.dump` for replay. In the copy only, create an
+   empty `recovery.signal` and set these parameters in `postgresql.conf`.
+   Check for conflicting overrides in `postgresql.auto.conf` and startup
+   arguments. For an existing named restore point, replace
+   `recovery_target_time` with `recovery_target_name`.
    ```ini
+   archive_mode = off
    recovery_target_time = '2026-11-01 14:30:00 UTC'
-   restore_command = 'cp /wal_archives/%f %p'
+   restore_command = 'gzip -dc "/archive/wal/%f.gz" > "%p"'
    recovery_target_action = 'promote'
    ```
-4. Start PostgreSQL and verify recovery replay:
+4. Start only the isolated target. Check its logs for recovery reaching the
+   requested target and promotion, then query it over its local socket.
    ```sql
    SELECT pg_is_in_recovery(), pg_last_xact_replay_timestamp();
    ```
-5. Resume application traffic once recovery completes and database promotes to read-write.
+5. Require `pg_is_in_recovery() = false`, a committed write **after the base
+   and before the target** to be present, and the bad write to be absent.
+   If any check fails, keep the target isolated. For a drill, end here.
+   For an incident, reconcile both buckets and pending events, keep the old
+   writers fenced and verify the replacement stack uses the recovered volume.
+   Re-establish backups and archiving for the replacement, verify readiness
+   and access controls, then resume traffic on that stack only.
 
 ---
 
