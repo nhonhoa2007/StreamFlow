@@ -1,5 +1,5 @@
 import type { PlaylistDetail, PlaylistItemDetail, PlaylistSummary } from "@streamflow/contracts";
-import { and, asc, count, desc, eq, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import type postgres from "postgres";
 import { publicMediaPredicate } from "./media-visibility.js";
@@ -211,9 +211,18 @@ export async function removePlaylistItem(
     const [deleted] = await tx
       .delete(playlistItemsTable)
       .where(and(eq(playlistItemsTable.playlistId, playlistId), eq(playlistItemsTable.id, itemId)))
-      .returning({ id: playlistItemsTable.id });
+      .returning({ position: playlistItemsTable.position });
     if (!deleted) return false;
 
+    await tx
+      .update(playlistItemsTable)
+      .set({ position: sql`${playlistItemsTable.position} - 1` })
+      .where(
+        and(
+          eq(playlistItemsTable.playlistId, playlistId),
+          gt(playlistItemsTable.position, deleted.position),
+        ),
+      );
     await tx
       .update(playlistsTable)
       .set({ version: sql`${playlistsTable.version} + 1`, updatedAt: new Date() })
@@ -254,35 +263,38 @@ export async function reorderPlaylistItemsWithOCC(
 
     const newVersion = updateRes[0].version as number;
 
-    // 2. Validate all itemIds belong to this playlist
-    const currentItems = await sql<{ id: string; position: number }[]>`
-      SELECT item.id, item.position
+    // 2. Only visible items can be supplied by the owner.
+    const currentItems = await sql<{ id: string; visible: boolean }[]>`
+      SELECT item.id, (media.deleted_at IS NULL AND media.processing_status = 'READY'
+        AND media.moderation_status = 'APPROVED' AND media.publication_status = 'PUBLISHED') AS visible
       FROM playlist_items item JOIN media ON item.media_id = media.id
       WHERE item.playlist_id = ${playlistId}::uuid
-        AND media.deleted_at IS NULL AND media.processing_status = 'READY'
-        AND media.moderation_status = 'APPROVED' AND media.publication_status = 'PUBLISHED'
       ORDER BY item.position, item.id
     `;
 
-    if (currentItems.length !== itemIds.length || new Set(itemIds).size !== itemIds.length) {
+    const currentIdSet = new Set(
+      currentItems.filter((item) => item.visible).map((item) => item.id),
+    );
+    if (currentIdSet.size !== itemIds.length || new Set(itemIds).size !== itemIds.length) {
       throw new Error("INVALID_REORDER_ITEM_COUNT");
     }
 
-    const currentIdSet = new Set(currentItems.map((r) => r.id));
     for (const id of itemIds) {
       if (!currentIdSet.has(id)) {
         throw new Error("INVALID_REORDER_ITEMS");
       }
     }
 
-    // 3. Update positions
-    for (let pos = 0; pos < itemIds.length; pos++) {
-      await sql`
-        UPDATE playlist_items
-        SET position = ${currentItems[pos].position}
-        WHERE id = ${itemIds[pos]}::uuid AND playlist_id = ${playlistId}::uuid;
-      `;
-    }
+    // 3. Compact old gaps without moving hidden items out of their relative slots.
+    let next = 0;
+    const orderedIds = currentItems.map((item) => (item.visible ? itemIds[next++] : item.id));
+    await sql`
+      UPDATE playlist_items AS item
+      SET position = ordered.ordinality - 1
+      FROM unnest(${orderedIds}::uuid[]) WITH ORDINALITY AS ordered(id, ordinality)
+      WHERE item.playlist_id = ${playlistId}::uuid AND item.id = ordered.id
+        AND item.position <> ordered.ordinality - 1
+    `;
 
     return { newVersion };
   });

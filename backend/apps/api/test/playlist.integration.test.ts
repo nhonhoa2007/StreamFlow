@@ -1,10 +1,13 @@
 import "reflect-metadata";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
-import { PlaylistSummarySchema } from "@streamflow/contracts";
+import { PlaylistDetailSchema, PlaylistSummarySchema } from "@streamflow/contracts";
 import {
   type DatabaseHandle,
+  addPlaylistItem,
   createDatabase,
+  createPlaylist,
   mediaTable,
+  playlistItemsTable,
   runMigrations,
 } from "@streamflow/database";
 import { type TestDatabaseInstance, startTestDatabase } from "@streamflow/database/test-helper";
@@ -275,6 +278,85 @@ describe("Playlist Management & Ownership Integration Tests", () => {
       const detailBody = JSON.parse(detailRes.body);
       expect(detailBody.items).toHaveLength(0);
     });
+  });
+
+  it("keeps positions contiguous after removing an item, appending and reordering", async () => {
+    const headers = { authorization: `Bearer ${userAToken}` };
+    const { id } = await createPlaylist(dbHandle.db, {
+      ownerId: userAId,
+      name: "Remove and reorder",
+    });
+    const url = `/v1/playlists/${id}`;
+    const add = (mediaId: string) => addPlaylistItem(dbHandle.db, id, userAId, mediaId);
+    const first = await add(sampleMedia1Id);
+    const second = await add(sampleMedia2Id);
+    const removed = await app.inject({
+      method: "DELETE",
+      url: `${url}/items/${first.id}`,
+      headers,
+    });
+    expect(removed.statusCode).toBe(200);
+    const appended = await add(sampleMedia1Id);
+    const reordered = await app.inject({
+      method: "PATCH",
+      url: `${url}/items/reorder`,
+      headers,
+      payload: { expectedVersion: 5, itemIds: [appended.id, second.id] },
+    });
+    expect(reordered.statusCode).toBe(200);
+    const detail = await app.inject({ method: "GET", url, headers });
+    expect(PlaylistDetailSchema.parse(detail.json())).toMatchObject({
+      version: 6,
+      items: [
+        { id: appended.id, position: 0 },
+        { id: second.id, position: 1 },
+      ],
+    });
+    expect(appended.position).toBe(1);
+  });
+
+  it("repairs old position gaps while keeping hidden items in their relative slots", async () => {
+    const { id: playlistId } = await createPlaylist(dbHandle.db, {
+      ownerId: userAId,
+      name: "Legacy playlist",
+    });
+    const [hidden] = await dbHandle.db
+      .insert(mediaTable)
+      .values({ type: "AUDIO", title: "Unpublished", slug: "hidden-playlist-track" })
+      .returning();
+    const [first, middle, last] = await dbHandle.db
+      .insert(playlistItemsTable)
+      .values([
+        { playlistId, mediaId: sampleMedia1Id, position: 1 },
+        { playlistId, mediaId: hidden.id, position: 2 },
+        { playlistId, mediaId: sampleMedia2Id, position: 4 },
+      ])
+      .returning();
+    const headers = { authorization: `Bearer ${userAToken}` };
+    const url = `/v1/playlists/${playlistId}`;
+    const reorder = (itemIds: string[]) =>
+      app.inject({
+        method: "PATCH",
+        url: `${url}/items/reorder`,
+        headers,
+        payload: { expectedVersion: 1, itemIds },
+      });
+    // The incomplete edit must roll back the version change.
+    expect((await reorder([last.id])).statusCode).toBe(400);
+    expect((await reorder([last.id, first.id])).statusCode).toBe(200);
+    const detail = await app.inject({ method: "GET", url, headers });
+    expect(PlaylistDetailSchema.parse(detail.json()).items.map((item) => item.id)).toEqual([
+      last.id,
+      first.id,
+    ]);
+    const stored = await dbHandle.client`
+      SELECT id, position FROM playlist_items WHERE playlist_id = ${playlistId}::uuid ORDER BY position
+    `;
+    expect([...stored]).toEqual([
+      { id: last.id, position: 0 },
+      { id: middle.id, position: 1 },
+      { id: first.id, position: 2 },
+    ]);
   });
 
   describe("PATCH /v1/playlists/:id/items/reorder & Experiment 1 Concurrency", () => {
