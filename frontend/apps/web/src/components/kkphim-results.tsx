@@ -3,6 +3,7 @@ import Link from "next/link";
 import { kkphimHref } from "../lib/kkphim-state";
 import { FeedbackState } from "./feedback-state";
 import { KkphimMovieCard } from "./kkphim-movie-card";
+import { PageLinkProgress } from "./link-progress";
 
 export function KkphimResults({ query, data }: { query: string; data: KkphimMoviePage }) {
   const currentPage = data.page;
@@ -46,8 +47,13 @@ export function KkphimResults({ query, data }: { query: string; data: KkphimMovi
           className="mt-10 flex flex-wrap items-center justify-center gap-2"
         >
           {currentPage > 1 && (
-            <Link className="pill" href={kkphimHref(query, currentPage - 1)}>
+            <Link
+              className="pill relative"
+              href={kkphimHref(query, currentPage - 1)}
+              aria-label="Trước"
+            >
               Trước
+              <PageLinkProgress />
             </Link>
           )}
           {pages.map((value, index) => (
@@ -58,18 +64,24 @@ export function KkphimResults({ query, data }: { query: string; data: KkphimMovi
                 </span>
               )}
               <Link
-                className="pill"
+                className="pill relative"
                 href={kkphimHref(query, value)}
                 aria-label={`Trang ${value}`}
                 aria-current={value === currentPage ? "page" : undefined}
               >
                 {value}
+                <PageLinkProgress page={value} current={currentPage} />
               </Link>
             </span>
           ))}
           {data.hasMore && (
-            <Link className="pill" href={kkphimHref(query, currentPage + 1)}>
+            <Link
+              className="pill relative"
+              href={kkphimHref(query, currentPage + 1)}
+              aria-label="Sau"
+            >
               Sau
+              <PageLinkProgress />
             </Link>
           )}
         </nav>

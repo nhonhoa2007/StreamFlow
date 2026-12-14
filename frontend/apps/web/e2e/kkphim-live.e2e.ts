@@ -114,6 +114,53 @@ test("saves KKPhim movies, resumes the saved episode, and keeps accounts isolate
   ).toHaveCount(0);
 });
 
+test("KKPhim pagination keeps focus and size while loading page 2 and supports Back", async ({
+  page,
+}) => {
+  test.skip(process.env.STREAMFLOW_KKPHIM_LIVE !== "1", "Requires the external KKPhim provider");
+  await page.setViewportSize({ width: 1280, height: 720 });
+  let release = () => {};
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/kkphim?*", async (route) => {
+    if (new URL(route.request().url()).searchParams.get("page") === "2") await pending;
+    await route.continue();
+  });
+  await page.goto("/kkphim");
+  const main = page.getByRole("main");
+  const pages = page.getByRole("navigation", { name: "Phân trang KKPhim" });
+  const first = pages.getByRole("link", { name: "Trang 1", exact: true });
+  const second = pages.getByRole("link", { name: "Trang 2", exact: true });
+  await expect(first).toHaveAttribute("aria-current", "page");
+  await second.focus();
+  const size = () =>
+    second.evaluate((link) => {
+      const { width, height } = link.getBoundingClientRect();
+      return [width, height];
+    });
+  const before = await size();
+  try {
+    await second.press("Enter");
+    await expect(second.getByRole("status")).toContainText("Đang tải trang…");
+    await expect(second).toBeFocused();
+    expect(await size()).toEqual(before);
+  } finally {
+    release();
+  }
+  await expect(page).toHaveURL("/kkphim?page=2");
+  await expect(main.getByText(/Trang 2\//)).toBeVisible();
+  await expect(second).toHaveAttribute("aria-current", "page");
+  await expect(second).toBeFocused();
+  expect(await size()).toEqual(before);
+  await expect(pages.getByRole("status")).toHaveCount(0);
+  await page.goBack();
+  await expect(page).toHaveURL("/kkphim");
+  await expect(main.getByText(/Trang 1\//)).toBeVisible();
+  await expect(first).toHaveAttribute("aria-current", "page");
+  await expect(pages.getByRole("status")).toHaveCount(0);
+});
+
 test("plays real KKPhim HLS, switches episodes and servers, and opens the fallback", async ({
   page,
   request,
