@@ -1,5 +1,6 @@
 import type { KkphimMovie } from "@streamflow/contracts";
 import Link from "next/link";
+import { LinkProgress } from "./link-progress";
 import { MediaArtwork } from "./media-artwork";
 
 export function KkphimMovieCard({ movie }: { movie: KkphimMovie }) {
@@ -21,6 +22,7 @@ export function KkphimMovieCard({ movie }: { movie: KkphimMovie }) {
             {[movie.quality, movie.currentEpisode].filter(Boolean).join(" · ")}
           </span>
         )}
+        <LinkProgress message="Đang mở phim…" />
       </div>
       <h3>{movie.title}</h3>
       <p>

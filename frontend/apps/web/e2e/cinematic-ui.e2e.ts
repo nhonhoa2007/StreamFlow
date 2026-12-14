@@ -466,6 +466,31 @@ test("long classification labels fit the media card and detail panel", async ({
   }
 });
 
+test("a slow type link shows progress until the filtered results arrive", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  let release = () => {};
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/search?*", async (route) => {
+    if (new URL(route.request().url()).searchParams.get("type") === "AUDIO") await pending;
+    await route.continue();
+  });
+  await page.goto("/search?q=StreamFlow+Demo&type=VIDEO");
+  const types = page.getByRole("navigation", { name: "Loại nội dung" });
+  await expect(page.locator("article h3")).toHaveText(["StreamFlow Demo Video"]);
+  await types.getByRole("link", { name: "Audio", exact: true }).press("Enter");
+  try {
+    await expect(types.getByRole("status")).toHaveText("Đang lọc…");
+    await expectNoOverflow(page);
+  } finally {
+    release();
+  }
+  await expect(page).toHaveURL("/search?q=StreamFlow+Demo&type=AUDIO");
+  await expect(page.locator("article h3")).toHaveText(["StreamFlow Demo Audio"]);
+  await expect(types.getByRole("status")).toHaveCount(0);
+});
+
 test("clearing search wins over a delayed result and preserves filters and focus", async ({
   page,
 }) => {

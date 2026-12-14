@@ -14,6 +14,7 @@ import {
 } from "../lib/search-state";
 import { FeedbackState } from "./feedback-state";
 import { InfiniteMediaGrid } from "./infinite-media-grid";
+import { LinkProgress } from "./link-progress";
 import { SearchScope } from "./search-scope";
 
 export function SearchSurface({
@@ -230,26 +231,29 @@ export function SearchSurface({
         <nav aria-label="Loại nội dung" className="browse-filters">
           <Link
             href={searchHref(query, undefined, ...filters)}
-            className="pill"
+            className="pill relative"
             aria-current={!type ? "page" : undefined}
           >
             Tất cả
+            <LinkProgress message="Đang lọc…" />
           </Link>
           <Link
             href={searchHref(query, "VIDEO", ...filters)}
-            className="pill"
+            className="pill relative"
             aria-current={type === "VIDEO" ? "page" : undefined}
           >
             <Film aria-hidden="true" size={18} />
             Phim
+            <LinkProgress message="Đang lọc…" />
           </Link>
           <Link
             href={searchHref(query, "AUDIO", ...filters)}
-            className="pill"
+            className="pill relative"
             aria-current={type === "AUDIO" ? "page" : undefined}
           >
             <AudioLines aria-hidden="true" size={18} />
             Audio
+            <LinkProgress message="Đang lọc…" />
           </Link>
         </nav>
         <p aria-live="polite" className="text-sm text-sf-text-muted">
