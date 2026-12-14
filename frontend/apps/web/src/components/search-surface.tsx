@@ -151,6 +151,13 @@ export function SearchSurface({
   );
   useEffect(() => {
     if (draftHref === (submitted.current ?? appliedHref)) return;
+    if (draftHref === appliedHref) {
+      // Restore the current entry to supersede the in-flight search without
+      // requesting the same results again or adding a Back step.
+      submitted.current = null;
+      window.history.replaceState(null, "", window.location.href);
+      return;
+    }
     const timer = setTimeout(() => navigate("replace"), 450);
     return () => clearTimeout(timer);
   }, [appliedHref, draftHref, navigate]);

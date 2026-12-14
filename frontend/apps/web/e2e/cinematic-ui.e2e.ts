@@ -1,4 +1,11 @@
-import { type APIRequestContext, type Locator, type Page, expect, test } from "@playwright/test";
+import {
+  type APIRequestContext,
+  type Locator,
+  type Page,
+  type Request,
+  expect,
+  test,
+} from "@playwright/test";
 import { PaginatedMediaResponseSchema } from "@streamflow/contracts";
 import { accountMenu, expectAccountState } from "./ui-helpers";
 
@@ -679,6 +686,62 @@ test("clearing search wins over a delayed result and preserves filters and focus
   await expect(input).toHaveValue("");
   await expect(input).toBeFocused();
   await expect(page).toHaveURL("/search?type=VIDEO&sort=title_asc&maxDurationMs=120000");
+});
+
+test("cancelling the first pending query restores the current results and keeps Back working", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const filters = "type=VIDEO&sort=title_asc&maxDurationMs=120000&publishedAfter=2020-01-01";
+  const base = `/search?${filters}`;
+  await page.goto(base);
+  const input = page.getByRole("searchbox", { name: "Tìm trong StreamFlow" });
+  const browse = page.getByRole("main").getByText("Khám phá bộ sưu tập", { exact: true });
+  const results = page.locator("main [aria-busy]:has(> .local-media-grid)");
+  await expect(browse).toBeVisible();
+  const historyLength = await page.evaluate(() => history.length);
+  const requests: Request[] = [];
+  let release = () => {};
+  const blocked = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const first = "StreamFlow Demo Video";
+  await page.route("**/search?*", async (route) => {
+    const request = route.request();
+    if (request.headers().rsc && !request.headers()["next-router-prefetch"]) {
+      requests.push(request);
+      if (new URL(request.url()).searchParams.get("q") === first) await blocked;
+    }
+    await route.continue();
+  });
+  await input.fill(first);
+  try {
+    await expect.poll(() => requests.length).toBe(1);
+    await expect(results).toHaveAttribute("aria-busy", "true");
+    await page.getByRole("button", { name: "Xóa tìm kiếm" }).click();
+    await expect(browse).toBeVisible();
+    await expect(results).toHaveAttribute("aria-busy", "false");
+  } finally {
+    release();
+  }
+  const late = await requests[0].response();
+  expect(late?.ok()).toBe(true);
+  await late?.finished();
+  expect(requests).toHaveLength(1);
+  expect(await page.evaluate(() => history.length)).toBe(historyLength);
+  await expect(browse).toBeVisible();
+  await expect(page).toHaveURL(base);
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue("");
+  await input.fill("StreamFlow Demo");
+  await input.press("Enter");
+  await expect(page).toHaveURL(`/search?q=StreamFlow+Demo&${filters}`);
+  await expect(page.locator("article h3")).toHaveText([first]);
+  await page.goBack();
+  await expect(page).toHaveURL(base);
+  await expect(input).toHaveValue("");
+  await expect(browse).toBeVisible();
+  await expect(results).toHaveAttribute("aria-busy", "false");
 });
 
 test("a failed search keeps only this page's previous results until recovery", async ({ page }) => {
