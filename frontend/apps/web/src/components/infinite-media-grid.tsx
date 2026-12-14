@@ -11,12 +11,12 @@ import { MediaCard } from "./media-card";
 export function InfiniteMediaGrid({
   initial,
   loadPage,
-  onCountChange,
+  onItemsChange,
   enabled = true,
 }: {
   initial: PaginatedMediaResponse;
   loadPage: LoadMediaPage;
-  onCountChange?: (count: number) => void;
+  onItemsChange?: (items: PaginatedMediaResponse["items"]) => void;
   enabled?: boolean;
 }) {
   const pagination = useInfiniteMedia(initial, loadPage, enabled);
@@ -24,8 +24,8 @@ export function InfiniteMediaGrid({
   const { savedIds, toggle } = useLibrary();
   const router = useRouter();
   useEffect(() => {
-    onCountChange?.(pagination.items.length);
-  }, [onCountChange, pagination.items.length]);
+    onItemsChange?.(pagination.items);
+  }, [onItemsChange, pagination.items]);
   return (
     <>
       <div className="local-media-grid" aria-busy={pagination.loading}>
@@ -41,7 +41,7 @@ export function InfiniteMediaGrid({
           />
         ))}
       </div>
-      <InfiniteLoadingStatus {...pagination} hasItems={pagination.items.length > 0} />
+      {enabled && <InfiniteLoadingStatus {...pagination} hasItems={pagination.items.length > 0} />}
     </>
   );
 }

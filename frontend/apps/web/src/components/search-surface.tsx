@@ -4,7 +4,7 @@ import type { MediaItem } from "@streamflow/contracts";
 import { AudioLines, Film, Search, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { fetchMedia, searchMedia } from "../lib/media-api";
 import {
   type ClassificationFilter,
@@ -63,19 +63,32 @@ export function SearchSurface({
     classificationOptions.unshift(classification);
   const submitted = useRef<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const [loadedCount, setLoadedCount] = useState(items.length);
+  // Keep only this page's last successful snapshot, including appended pages.
+  const [loadedItems, setLoadedItems] = useState(items);
   useEffect(() => {
-    const key = searchHref(
-      query,
-      type,
-      classification,
-      sort,
-      minDurationMs,
-      maxDurationMs,
-      publishedAfter,
-      publishedBefore,
-    );
-    const ownChange = submitted.current === key;
+    if (!error && !items.length) setLoadedItems(items);
+  }, [error, items]);
+  const filters = [
+    classification,
+    sort,
+    minDurationMs,
+    maxDurationMs,
+    publishedAfter,
+    publishedBefore,
+  ] as const;
+  const appliedHref = searchHref(query, type, ...filters);
+  const draftHref = searchHref(
+    input,
+    type,
+    classificationInput,
+    sortInput,
+    Number(minDurationInput || 0) * 60000 || undefined,
+    Number(maxDurationInput || 0) * 60000 || undefined,
+    publishedAfterInput || undefined,
+    publishedBeforeInput || undefined,
+  );
+  useEffect(() => {
+    const ownChange = submitted.current === appliedHref;
     submitted.current = null;
     if (!ownChange) {
       setInput(query);
@@ -87,8 +100,8 @@ export function SearchSurface({
       setPublishedBeforeInput(publishedBefore ?? "");
     }
   }, [
+    appliedHref,
     query,
-    type,
     classification,
     sort,
     minDurationMs,
@@ -96,62 +109,24 @@ export function SearchSurface({
     publishedAfter,
     publishedBefore,
   ]);
+  const navigate = useCallback(
+    (method: "push" | "replace") => {
+      if (submitted.current === draftHref) return;
+      submitted.current = draftHref;
+      startTransition(() => {
+        // Prime the exact query so concurrent searches don't share a partial route response.
+        router.prefetch(draftHref);
+        if (method === "push") router.push(draftHref);
+        else router.replace(draftHref, { scroll: false });
+      });
+    },
+    [draftHref, router],
+  );
   useEffect(() => {
-    if (
-      input.trim() === query &&
-      classificationInput === (classification ?? "") &&
-      sortInput === (sort ?? "recent") &&
-      (Number(minDurationInput || 0) * 60000 || undefined) === minDurationMs &&
-      (Number(maxDurationInput || 0) * 60000 || undefined) === maxDurationMs &&
-      publishedAfterInput === (publishedAfter ?? "") &&
-      publishedBeforeInput === (publishedBefore ?? "")
-    )
-      return;
-    const timer = setTimeout(
-      () =>
-        startTransition(() => {
-          const href = searchHref(
-            input,
-            type,
-            classificationInput,
-            sortInput,
-            Number(minDurationInput || 0) * 60000 || undefined,
-            Number(maxDurationInput || 0) * 60000 || undefined,
-            publishedAfterInput || undefined,
-            publishedBeforeInput || undefined,
-          );
-          submitted.current = href;
-          router.replace(href, { scroll: false });
-        }),
-      450,
-    );
+    if (draftHref === (submitted.current ?? appliedHref)) return;
+    const timer = setTimeout(() => navigate("replace"), 450);
     return () => clearTimeout(timer);
-  }, [
-    classification,
-    classificationInput,
-    input,
-    query,
-    type,
-    router,
-    sortInput,
-    minDurationInput,
-    maxDurationInput,
-    sort,
-    minDurationMs,
-    maxDurationMs,
-    publishedAfter,
-    publishedBefore,
-    publishedAfterInput,
-    publishedBeforeInput,
-  ]);
-  const filters = [
-    classification,
-    sort,
-    minDurationMs,
-    maxDurationMs,
-    publishedAfter,
-    publishedBefore,
-  ] as const;
+  }, [appliedHref, draftHref, navigate]);
   return (
     <div className="page-content search-page">
       <h1 className="page-title">Tìm một câu chuyện mới.</h1>
@@ -160,20 +135,7 @@ export function SearchSurface({
         className="search-form"
         onSubmit={(event) => {
           event.preventDefault();
-          startTransition(() =>
-            router.push(
-              searchHref(
-                input,
-                type,
-                classificationInput,
-                sortInput,
-                Number(minDurationInput || 0) * 60000 || undefined,
-                Number(maxDurationInput || 0) * 60000 || undefined,
-                publishedAfterInput || undefined,
-                publishedBeforeInput || undefined,
-              ),
-            ),
-          );
+          navigate("push");
         }}
       >
         <Search aria-hidden="true" size={24} />
@@ -293,12 +255,16 @@ export function SearchSurface({
         <p aria-live="polite" className="text-sm text-sf-text-muted">
           {pending
             ? "Đang tìm…"
-            : query
-              ? `${items.length ? loadedCount : 0} nội dung đã tải`
-              : "Khám phá bộ sưu tập"}
+            : error
+              ? loadedItems.length
+                ? `Kết quả trước đó: ${loadedItems.length} nội dung`
+                : null
+              : query
+                ? `${items.length ? loadedItems.length : 0} nội dung đã tải`
+                : "Khám phá bộ sưu tập"}
         </p>
       </div>
-      {error ? (
+      {error && (
         <FeedbackState
           kind="error"
           title="Chưa tìm được nội dung"
@@ -309,7 +275,8 @@ export function SearchSurface({
             </button>
           }
         />
-      ) : items.length === 0 ? (
+      )}
+      {!error && items.length === 0 && (
         <FeedbackState
           kind="empty"
           title={query ? `Không tìm thấy nội dung cho “${query}”` : "Nội dung mới sẽ sớm có mặt"}
@@ -320,25 +287,18 @@ export function SearchSurface({
             </Link>
           }
         />
-      ) : (
+      )}
+      {(error ? loadedItems.length : items.length) > 0 && (
         <div className={pending ? "opacity-50" : ""} aria-busy={pending}>
           <InfiniteMediaGrid
-            key={JSON.stringify({
-              query,
-              type,
-              classification,
-              sort,
-              minDurationMs,
-              maxDurationMs,
-              publishedAfter,
-              publishedBefore,
-              items,
-              nextCursor,
-              hasMore,
-            })}
-            initial={{ items, nextCursor, hasMore }}
-            enabled={!pending}
-            onCountChange={setLoadedCount}
+            key={error ? "previous" : JSON.stringify([appliedHref, items, nextCursor, hasMore])}
+            initial={
+              error
+                ? { items: loadedItems, nextCursor: null, hasMore: false }
+                : { items, nextCursor, hasMore }
+            }
+            enabled={!pending && !error}
+            onItemsChange={error ? undefined : setLoadedItems}
             loadPage={(cursor, signal) =>
               query
                 ? searchMedia(query, type, undefined, {

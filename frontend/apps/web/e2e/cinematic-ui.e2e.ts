@@ -379,3 +379,65 @@ test("long classification labels fit the media card and detail panel", async ({
     }
   }
 });
+
+test("clearing search wins over a delayed result and preserves filters and focus", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/search?q=StreamFlow%20Demo&type=VIDEO&sort=title_asc&maxDurationMs=120000");
+  const input = page.getByRole("searchbox", { name: "Tìm trong StreamFlow" });
+  const nextQuery = "StreamFlow Demo Video";
+  let release = () => {};
+  const blocked = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let delayed = false;
+  await page.route("**/search?*", async (route) => {
+    const request = route.request();
+    if (request.headers().rsc && new URL(request.url()).searchParams.get("q") === nextQuery) {
+      delayed = true;
+      await blocked;
+    }
+    await route.continue();
+  });
+  await input.fill(nextQuery);
+  await expect.poll(() => delayed).toBe(true);
+  await page.getByRole("button", { name: "Xóa tìm kiếm" }).click();
+  await expect(input).toHaveValue("");
+  await expect(input).toBeFocused();
+  await expect(page).toHaveURL("/search?type=VIDEO&sort=title_asc&maxDurationMs=120000");
+  const response = page.waitForResponse(
+    (res) => new URL(res.url()).searchParams.get("q") === nextQuery,
+  );
+  release();
+  await (await response).finished();
+  await expect(page.getByText("Khám phá bộ sưu tập", { exact: true })).toBeVisible();
+  await expect(input).toHaveValue("");
+  await expect(input).toBeFocused();
+  await expect(page).toHaveURL("/search?type=VIDEO&sort=title_asc&maxDurationMs=120000");
+});
+
+test("a failed search keeps only this page's previous results until recovery", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/search?q=StreamFlow%20Demo&sort=title_asc");
+  const titles = page.locator("article h3");
+  const expected = ["StreamFlow Demo Audio", "StreamFlow Demo Video"];
+  await expect(titles).toHaveText(expected);
+  // A duration above the catalog limit triggers a server-side validation error.
+  const maximum = page.getByLabel("Thời lượng tối đa", { exact: true });
+  await maximum.fill("1441");
+  const error = page.getByRole("alert").filter({ hasText: "Chưa tìm được nội dung" });
+  await expect(error.getByRole("button", { name: "Thử lại" })).toBeVisible();
+  await expect(titles).toHaveText(expected);
+  await expect(page.getByText("Kết quả trước đó: 2 nội dung")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Tải thêm nội dung" })).toHaveCount(0);
+  await maximum.fill("2");
+  await expect(page).toHaveURL((url) => url.searchParams.get("maxDurationMs") === "120000");
+  await expect(error).toHaveCount(0);
+  await expect(titles).toHaveText(expected);
+  await maximum.fill("1441");
+  await expect(error).toBeVisible();
+  await page.reload();
+  await expect(error).toBeVisible();
+  await expect(titles).toHaveCount(0);
+});
