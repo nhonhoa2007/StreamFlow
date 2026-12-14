@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -22,9 +22,11 @@ async function temporary(t) {
 test("offsite credential reader rejects public permissions and symlinks", async (t) => {
   const root = await temporary(t);
   const file = path.join(root, "credentials.env");
-  await writeFile(file, "SECRET=value", { mode: 0o644 });
+  await writeFile(file, "SECRET=value");
+  // Set public permissions after creation so a restrictive umask cannot mask them.
+  await chmod(file, 0o644);
   await assert.rejects(readSecretFile(file));
-  await exec("chmod", ["600", file]);
+  await chmod(file, 0o600);
   assert.equal(await readSecretFile(file), "SECRET=value");
   const link = path.join(root, "link");
   await exec("ln", ["-s", file, link]);
