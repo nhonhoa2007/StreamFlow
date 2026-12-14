@@ -132,12 +132,11 @@ journalctl --user -u streamflow-local-database-backup.service -u streamflow-loca
 loginctl show-user "$(id -u)" -p Linger
 ```
 
-Check the latest success age (DB less than 26 hours, objects less than one hour),
-any newer failure, `pg_stat_archiver` progress/failures, free space and timer
-activation after host maintenance. Inspect incomplete sets before removing them;
-never delete WAL manually to solve space pressure. No external alert delivery is
-configured. To pause scheduling, stop/disable only these two timers and stop any
-pending service retries; this does not turn off PostgreSQL archiving. Preserve
+After host maintenance, [check backup and WAL status](#25-check-backup-and-wal-status),
+free space and timer activation. Inspect incomplete sets before removing them.
+Never delete WAL manually to solve space pressure. To pause scheduling,
+disable and stop only these two timers and stop pending service retries.
+PostgreSQL archiving continues independently. Preserve
 the archive mount and files until archiving is deliberately disabled with a
 PostgreSQL configuration change/recreation, or recovery has been completed.
 
@@ -203,6 +202,52 @@ locally built image from the pinned Dockerfile; update the copied
 `repository.json` image ID to that build's local image ID before running the
 restore command. The current host has not yet demonstrated recovery from a
 separate machine.
+
+### 2.5 Check backup and WAL status
+
+Staging Prometheus scrapes the two APIs through `prometheus.stage-b.yml`.
+Their PostgreSQL collector measures client sessions and connection limits.
+Neither the scheduled jobs nor `pg_stat_archiver` have time series there.
+A green `metrics_collection_success` leaves backup health unknown. Automated
+alerts would require a decision on exposing these aggregates to Prometheus
+and on notification delivery. Neither is configured.
+
+On the configured host, check each enabled scope separately. The existing
+`status` commands access protected state and the local command queries
+PostgreSQL. Only the downstream checker runs offline. It reads JSON from
+stdin and emits each job's age in seconds and issue codes. Keep the original
+reports private. For an offline exercise, run the fixture tests alone with
+`node --test infra/monitoring/monitoring.test.mjs`.
+
+```bash
+set -o pipefail
+node scripts/local-backup.mjs status | node infra/monitoring/backup-status.mjs local
+# Only when encrypted R2 copies are configured
+node scripts/offsite-backup.mjs status | node infra/monitoring/backup-status.mjs offsite
+```
+
+Check each pipeline's exit status. The checker returns `0` for fresh results,
+`1` for findings and `2` for unreadable JSON or an invalid scope. A failed
+producer leaves health unknown. Treat missing, incomplete or future-dated
+records as unresolved. Verify the clocks, timer activations and service
+journals. A failure stays open until a strictly later success. Recheck after
+the next attempt.
+
+| Signal | Investigate at this age | Basis |
+| --- | --- | --- |
+| Database | 26 hours | Daily backup and upload prerequisite |
+| Objects | 1 hour | Local operating limit. R2 upload readiness separately allows under 65 minutes |
+| R2 upload | 1 hour | Maintenance prerequisite. Confirm the full snapshot ID is present |
+| R2 maintenance | 26 hours | Review the daily job with the same two-hour margin as the database |
+| WAL | 1 hour | Review against the recovery point objective, allowing for idle periods |
+
+For WAL, check that archiving is on and compare `lastArchivedTime` and
+`lastFailedTime`. A cumulative `failedCount` can remain positive after
+recovery. If the archive stops advancing, compare successive readings with
+known write activity, inspect PostgreSQL logs and check the archive mount and
+free space. The 300-second switch timeout alone cannot establish progress on
+an idle server. A recent archive timestamp cannot establish continuity through
+a PITR target. Validate the base and WAL chain separately.
 
 ---
 
