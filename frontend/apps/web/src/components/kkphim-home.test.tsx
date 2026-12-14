@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fetchKkphimMovies } from "../lib/kkphim-api";
+import { LocalFeatureContext } from "./hero-banner";
 import { KkphimHome, KkphimHomeSection } from "./kkphim-home";
 
 vi.mock("../lib/kkphim-api", () => ({ fetchKkphimMovies: vi.fn() }));
@@ -9,7 +10,7 @@ beforeEach(() => vi.resetAllMocks());
 
 describe("KKPhim home section", () => {
   it("renders the first six films from the independently loaded catalog", async () => {
-    vi.mocked(fetchKkphimMovies).mockResolvedValueOnce({
+    vi.mocked(fetchKkphimMovies).mockResolvedValue({
       data: {
         items: Array.from({ length: 7 }, (_, index) => ({
           id: `66aa8899000011112222333${index}`,
@@ -34,6 +35,16 @@ describe("KKPhim home section", () => {
     expect(markup).toContain('href="/kkphim/hanh-trinh-1"');
     expect(markup).toContain('href="/kkphim/hanh-trinh-6"');
     expect(markup).not.toContain('href="/kkphim/hanh-trinh-7"');
+
+    const section = await KkphimHomeSection({ featured: true });
+    expect(renderToStaticMarkup(section)).toContain("Lựa chọn từ KKPhim");
+    const recovered = renderToStaticMarkup(
+      createElement(LocalFeatureContext.Provider, { value: true }, section),
+    );
+    expect(recovered).not.toContain("Lựa chọn từ KKPhim");
+    expect(recovered).not.toContain("<h1");
+    expect(recovered).toContain("Phim mới từ KKPhim");
+    expect(recovered).toContain('href="/kkphim/hanh-trinh-6"');
   });
 
   it("uses a real provider movie as the feature without a local-media playback link", () => {

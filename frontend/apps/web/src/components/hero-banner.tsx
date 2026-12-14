@@ -3,6 +3,7 @@
 import type { KkphimMovie, MediaItem } from "@streamflow/contracts";
 import { Check, Play, Plus } from "lucide-react";
 import Link from "next/link";
+import { type ReactNode, createContext, useContext } from "react";
 import { useLibrary } from "../lib/library-context";
 import { usePlayback } from "../lib/playback-context";
 import { MediaArtwork } from "./media-artwork";
@@ -55,6 +56,33 @@ export function HeroBanner({ item }: { item: MediaItem }) {
         </div>
       </div>
     </section>
+  );
+}
+
+// The streamed provider section may arrive after a successful local retry.
+export const LocalFeatureContext = createContext(false);
+
+export function ProviderSection({
+  movie,
+  featured,
+  children,
+}: {
+  movie?: KkphimMovie;
+  featured: boolean;
+  children: ReactNode;
+}) {
+  const localFeature = useContext(LocalFeatureContext);
+  const showFeature = featured && !localFeature;
+  return (
+    <>
+      {showFeature && movie && <KkphimHero movie={movie} />}
+      <section
+        className={showFeature ? "page-content space-y-6" : "space-y-6"}
+        aria-labelledby="kkphim-home-heading"
+      >
+        {children}
+      </section>
+    </>
   );
 }
 

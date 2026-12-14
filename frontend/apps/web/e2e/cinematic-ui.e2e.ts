@@ -129,6 +129,73 @@ for (const width of [360, 390, 768, 1440]) {
   });
 }
 
+test("home retries a repeated 503 and paginates without replacing the mini-player", async ({
+  page,
+  request,
+}) => {
+  const { audio, video } = await publishedSamples(request);
+  await page.setViewportSize({ width: 390, height: 844 });
+  // The initial catalog is fetched on the server, outside browser routing. Supply
+  // its failed props on navigation, then exercise the actual browser requests.
+  await page.route(
+    (url) => url.pathname === "/",
+    async (route) => {
+      if (!route.request().headers().rsc) return route.continue();
+      const response = await route.fetch();
+      const body = (await response.text()).replace(
+        /"initialItems":.*?"initialHasMore":(?:false|true),"error":"[^"]*"/,
+        '"initialItems":[],"initialNextCursor":null,"initialHasMore":false,"error":"503"',
+      );
+      await route.fulfill({ response, body });
+    },
+  );
+  await page.goto(`/media/${audio.id}`);
+  await page.getByRole("button", { name: "Nghe ngay", exact: true }).click();
+  const player = page.getByRole("dialog", { name: audio.title });
+  const media = await player.locator("video").elementHandle();
+  await player.getByRole("button", { name: "Tạm dừng", exact: true }).click();
+  await player.getByRole("button", { name: "Thu nhỏ trình phát" }).click();
+  const mini = page.getByRole("complementary", { name: "Trình phát thu nhỏ" });
+  await expect(mini).toBeVisible();
+  await page.getByRole("link", { name: "StreamFlow — Trang chủ", exact: true }).click();
+  const alert = page.getByRole("alert").filter({ hasText: "Chưa tải được nội dung StreamFlow" });
+  const retry = alert.getByRole("button", { name: "Thử lại", exact: true });
+  await expect(retry).toBeVisible();
+  let release = () => {};
+  const pending = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const cursors: (string | null)[] = [];
+  await page.route(
+    (url) => url.pathname === "/v1/media",
+    async (route) => {
+      const cursor = new URL(route.request().url()).searchParams.get("cursor");
+      cursors.push(cursor);
+      if (cursors.length === 1) {
+        await pending;
+        return route.fulfill({ status: 503, json: {} });
+      }
+      const json = cursor
+        ? { items: [audio], nextCursor: null, hasMore: false }
+        : { items: [video], nextCursor: "next", hasMore: true };
+      await route.fulfill({ json });
+    },
+  );
+  await retry.click();
+  await expect(page.getByText("Đang tải lại nội dung StreamFlow")).toBeVisible();
+  release();
+  await expect(retry).toBeVisible();
+  await retry.click();
+  await expect(page.locator("main h1")).toHaveText(video.title);
+  await expect(alert).toHaveCount(0);
+  await expect(page.locator("#kkphim-home-heading")).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await expect(page.locator(".local-media-grid article h3")).toHaveText([audio.title]);
+  expect(cursors).toEqual([null, null, "next"]);
+  await expect(mini).toBeVisible();
+  expect(await media.evaluate((el) => el.isConnected)).toBe(true);
+});
+
 for (const width of [390, 1440]) {
   test(`playback keeps one media element through minimize, navigation and expansion at ${width}px`, async ({
     page,

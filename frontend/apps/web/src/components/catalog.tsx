@@ -1,17 +1,17 @@
 "use client";
 
-import type { MediaItem } from "@streamflow/contracts";
+import type { MediaItem, PaginatedMediaResponse } from "@streamflow/contracts";
 import { Headphones } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useLibrary } from "../lib/library-context";
 import { fetchMedia } from "../lib/media-api";
 import { usePlayback } from "../lib/playback-context";
 import { useInfiniteMedia } from "../lib/use-infinite-media";
 import { ContinueWatching } from "./continue-watching";
 import { FeedbackState } from "./feedback-state";
-import { HeroBanner } from "./hero-banner";
+import { HeroBanner, LocalFeatureContext } from "./hero-banner";
 import { buildHomeSections } from "./home-content";
 import { HomeSections } from "./home-sections";
 import { InfiniteLoadingStatus } from "./infinite-loading-status";
@@ -19,19 +19,57 @@ import { MediaCard } from "./media-card";
 import { TrendingRail } from "./trending-rail";
 export { formatMediaDuration as formatDuration } from "./media-primitives";
 
-export function CatalogView({
-  initialItems = [],
-  initialNextCursor = null,
-  initialHasMore = false,
-  error,
-  children,
-}: {
+type CatalogProps = {
   initialItems?: MediaItem[];
   initialNextCursor?: string | null;
   initialHasMore?: boolean;
   error?: string;
   children?: ReactNode;
-}) {
+};
+
+export function CatalogView(props: CatalogProps) {
+  const [recovered, setRecovered] = useState<PaginatedMediaResponse>();
+  const [loading, setLoading] = useState(false);
+  const request = useRef<AbortController | null>(null);
+  useEffect(() => () => request.current?.abort(), []);
+
+  async function retry() {
+    if (request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setLoading(true);
+    const result = await fetchMedia(undefined, { signal: controller.signal });
+    if (controller.signal.aborted) return;
+    request.current = null;
+    setLoading(false);
+    if (result.data) setRecovered(result.data);
+  }
+
+  // A successful retry seeds a fresh pagination store, leaving the app player mounted.
+  return (
+    <CatalogContent
+      key={recovered ? "recovered" : "initial"}
+      initialItems={recovered?.items ?? props.initialItems}
+      initialNextCursor={recovered ? recovered.nextCursor : props.initialNextCursor}
+      initialHasMore={recovered?.hasMore ?? props.initialHasMore}
+      error={recovered ? undefined : props.error}
+      loading={loading}
+      retry={retry}
+    >
+      {props.children}
+    </CatalogContent>
+  );
+}
+
+function CatalogContent({
+  initialItems = [],
+  initialNextCursor = null,
+  initialHasMore = false,
+  error,
+  children,
+  loading,
+  retry,
+}: CatalogProps & { loading: boolean; retry: () => void }) {
   const pagination = useInfiniteMedia(
     { items: initialItems, nextCursor: initialNextCursor, hasMore: initialHasMore },
     (cursor, signal) => fetchMedia(undefined, { cursor, limit: 20, signal }),
@@ -45,13 +83,15 @@ export function CatalogView({
     <div className="home-discovery">
       {feature ? <HeroBanner item={feature} /> : children}
       <div className="page-content home-content">
-        {error ? (
+        {loading ? (
+          <FeedbackState kind="loading" title="Đang tải lại nội dung StreamFlow" />
+        ) : error ? (
           <FeedbackState
             kind="error"
             title="Chưa tải được nội dung StreamFlow"
             message="Danh mục phim và audio hiện chưa khả dụng. Bạn vẫn có thể khám phá phim từ KKPhim."
             action={
-              <button type="button" className="button-secondary" onClick={() => router.refresh()}>
+              <button type="button" className="button-secondary" onClick={retry}>
                 Thử lại
               </button>
             }
@@ -84,7 +124,9 @@ export function CatalogView({
           </Link>
         </nav>
         <TrendingRail />
-        {feature && children}
+        {feature && (
+          <LocalFeatureContext.Provider value={true}>{children}</LocalFeatureContext.Provider>
+        )}
         {feature && <HomeSections items={initialItems} />}
         <section className="audio-invitation">
           <div>
