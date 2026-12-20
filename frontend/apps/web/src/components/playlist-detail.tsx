@@ -3,7 +3,7 @@
 import type { PlaylistDetail as PlaylistDetailType } from "@streamflow/contracts";
 import { ArrowDown, ArrowLeft, ArrowUp, Trash2 } from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useAuth } from "../lib/auth-context";
 import { fetchPlaylistDetail, removePlaylistItem, reorderPlaylistItems } from "../lib/media-api";
 import { FeedbackState } from "./feedback-state";
@@ -32,8 +32,21 @@ function OwnedPlaylist({ id, token }: { id: string; token: string }) {
   const [error, setError] = useState<string>();
   const [actionError, setActionError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const mountedRef = useRef(true);
+  const loadRequestRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      loadRequestRef.current += 1;
+    };
+  }, []);
+
   const load = useCallback(async () => {
+    const request = ++loadRequestRef.current;
     const result = await fetchPlaylistDetail(token, id);
+    if (!mountedRef.current || request !== loadRequestRef.current) return;
     setPlaylist(result.data);
     setError(result.error);
   }, [token, id]);
@@ -68,8 +81,10 @@ function OwnedPlaylist({ id, token }: { id: string; token: string }) {
     setActionError(undefined);
     try {
       const result = await reorderPlaylistItems(token, id, currentPlaylist.version, itemIds);
+      if (!mountedRef.current) return;
       if (result.status === 409) {
         await load();
+        if (!mountedRef.current) return;
         setActionError("Playlist đã thay đổi trong phiên khác. Kiểm tra thứ tự mới rồi thử lại.");
       } else if (result.error) {
         setActionError(result.error);
@@ -77,7 +92,7 @@ function OwnedPlaylist({ id, token }: { id: string; token: string }) {
         await load();
       }
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   }
 
@@ -86,10 +101,11 @@ function OwnedPlaylist({ id, token }: { id: string; token: string }) {
     setActionError(undefined);
     try {
       const result = await removePlaylistItem(token, id, itemId);
+      if (!mountedRef.current) return;
       if (result.error) setActionError(result.error);
       else await load();
     } finally {
-      setBusy(false);
+      if (mountedRef.current) setBusy(false);
     }
   }
 

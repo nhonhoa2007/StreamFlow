@@ -3,7 +3,7 @@
 import type { PlaylistSummary } from "@streamflow/contracts";
 import { ListMusic, Pencil, Trash2 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAuth } from "../lib/auth-context";
 import { createPlaylist, deletePlaylist, fetchPlaylists, updatePlaylist } from "../lib/media-api";
 import { FeedbackState } from "./feedback-state";
@@ -34,6 +34,13 @@ function OwnedPlaylistList({ token, compact }: { token: string; compact: boolean
   const [loading, setLoading] = useState(true);
   const [revision, setRevision] = useState(0);
   const [pendingId, setPendingId] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   // biome-ignore lint/correctness/useExhaustiveDependencies: retry the same request on demand.
   useEffect(() => {
     let active = true;
@@ -51,7 +58,7 @@ function OwnedPlaylistList({ token, compact }: { token: string; compact: boolean
   }, [token, revision]);
   async function create(name: string) {
     const result = await createPlaylist(token, { name });
-    if (!result.data) return false;
+    if (!mountedRef.current || !result.data) return false;
     setItems((current) => [result.data as PlaylistSummary, ...current]);
     setError(undefined);
     return true;
@@ -61,6 +68,7 @@ function OwnedPlaylistList({ token, compact }: { token: string; compact: boolean
     if (!name || name === playlist.name || pendingId) return;
     setPendingId(playlist.id);
     const result = await updatePlaylist(token, playlist.id, { name });
+    if (!mountedRef.current) return;
     if (result.data)
       setItems((current) =>
         current.map((item) => (item.id === playlist.id ? (result.data as PlaylistSummary) : item)),
@@ -72,6 +80,7 @@ function OwnedPlaylistList({ token, compact }: { token: string; compact: boolean
     if (pendingId || !window.confirm("Xóa playlist này?")) return;
     setPendingId(playlist.id);
     const result = await deletePlaylist(token, playlist.id);
+    if (!mountedRef.current) return;
     if (!result.error) setItems((current) => current.filter((item) => item.id !== playlist.id));
     setError(result.error);
     setPendingId(null);
