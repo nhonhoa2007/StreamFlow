@@ -73,6 +73,7 @@ export async function updatePlaybackProgressMonotonic(
   userId: string,
   sequence: number,
   positionMs: number,
+  watchedMs = 0,
 ): Promise<{
   status: "updated" | "ignored";
   reason?: string;
@@ -82,7 +83,12 @@ export async function updatePlaybackProgressMonotonic(
   return sqlClient.begin(async (sql) => {
     // 1. Check session
     const sessions = await sql`
-      SELECT id, media_id, last_sequence, session_seq
+      SELECT
+        id,
+        media_id,
+        last_sequence,
+        session_seq,
+        EXTRACT(EPOCH FROM (now() - COALESCE(last_progress_at, started_at))) * 1000 AS elapsed_ms
       FROM playback_sessions
       WHERE id = ${sessionId}::uuid AND user_id = ${userId}::uuid
       FOR UPDATE;
@@ -174,6 +180,18 @@ export async function updatePlaybackProgressMonotonic(
       };
     }
 
+    const elapsedMs = Number(session.elapsed_ms);
+    const cappedWatchedMs = Math.max(
+      0,
+      Math.min(Math.floor(watchedMs), Math.floor(elapsedMs) + 5000, 120_000),
+    );
+
+    await sql`
+      UPDATE playback_sessions
+      SET last_progress_at = now()
+      WHERE id = ${sessionId}::uuid;
+    `;
+
     // Emit outbox progress event transactionally
     await sql`
       INSERT INTO outbox_events (
@@ -195,6 +213,7 @@ export async function updatePlaybackProgressMonotonic(
           sequence,
           positionMs,
           watchTimeSeconds: Math.max(1, Math.floor(positionMs / 1000)),
+          watchedMs: cappedWatchedMs,
           timestamp: new Date().toISOString(),
         })},
         'PENDING',

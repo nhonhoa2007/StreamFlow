@@ -40,7 +40,7 @@ describe("creator analytics projection and owner-scoped reports", () => {
     await handle.client`
       UPDATE analytics_projection_state
       SET collection_started_at = ${date.toISOString()}::timestamptz
-      WHERE projection_name = 'creator_analytics'
+      WHERE projection_name IN ('creator_analytics', 'creator_watch_time')
     `;
   }
 
@@ -70,6 +70,7 @@ describe("creator analytics projection and owner-scoped reports", () => {
     eventId = randomUUID(),
     consumerGroup = "creator-analytics-test",
     eventType = "playback.started",
+    watchedMs = 0,
   ) {
     return processAnalyticsEventAtomic(handle.client, {
       mediaId,
@@ -77,6 +78,7 @@ describe("creator analytics projection and owner-scoped reports", () => {
       eventId,
       consumerGroup,
       eventType,
+      watchedMs,
     });
   }
 
@@ -142,7 +144,14 @@ describe("creator analytics projection and owner-scoped reports", () => {
     await bucket(deleted.id, 0, 19);
     const report = await getCreatorAnalytics(handle, ownerId);
     expect(report.items).toEqual([
-      { mediaId: owned.id, title: owned.title, playbackStarts7d: 0, playbackStarts30d: 0 },
+      {
+        mediaId: owned.id,
+        title: owned.title,
+        playbackStarts7d: 0,
+        playbackStarts30d: 0,
+        watchTimeMs7d: 0,
+        watchTimeMs30d: 0,
+      },
     ]);
     expect((await getCreatorAnalytics(handle, randomUUID())).items).toEqual([]);
   });
@@ -248,5 +257,58 @@ describe("creator analytics projection and owner-scoped reports", () => {
       `;
       expect(row.count).toBe(0);
     }
+  });
+
+  it("projects watch time from progress events with global dedup and its own activation window", async () => {
+    const item = await media();
+    const watchActivation = atDay(-3);
+    await handle.client`
+      UPDATE analytics_projection_state
+      SET collection_started_at = ${watchActivation.toISOString()}::timestamptz
+      WHERE projection_name = 'creator_watch_time'
+    `;
+
+    // Before creator_watch_time activation -> ignored
+    await process(
+      item.id,
+      new Date(watchActivation.getTime() - 1),
+      randomUUID(),
+      "creator-watch-test",
+      "playback.progress",
+      15_000,
+    );
+
+    // At/after activation in 7d window, replayed under same and different consumer groups
+    const dupId = randomUUID();
+    await process(item.id, atDay(-1), dupId, "creator-watch-test", "playback.progress", 12_000);
+    await process(item.id, atDay(-1), dupId, "creator-watch-test", "playback.progress", 12_000);
+    await process(item.id, atDay(-1), dupId, "replacement-group", "playback.progress", 12_000);
+
+    // Additional valid progress event on another day in 7d window
+    await process(
+      item.id,
+      watchActivation,
+      randomUUID(),
+      "creator-watch-test",
+      "playback.progress",
+      8_000,
+    );
+
+    const report = await getCreatorAnalytics(handle, item.ownerId as string, {
+      now: new Date(atDay(0).getTime() + 1000),
+    });
+    expect(report).toMatchObject({
+      completeSevenDayWindow: true,
+      completeThirtyDayWindow: true,
+      completeSevenDayWatchTimeWindow: false,
+      completeThirtyDayWatchTimeWindow: false,
+      watchTimeCollectionStartedAt: watchActivation.toISOString(),
+    });
+    expect(report.items[0]).toMatchObject({
+      playbackStarts7d: 0,
+      playbackStarts30d: 0,
+      watchTimeMs7d: 20_000,
+      watchTimeMs30d: 20_000,
+    });
   });
 });

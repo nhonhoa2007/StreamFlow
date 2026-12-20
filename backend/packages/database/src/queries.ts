@@ -85,6 +85,7 @@ export interface ProcessAnalyticsEventInput {
   eventType?: string;
   timestamp: Date;
   watchTimeSeconds?: number;
+  watchedMs?: number;
 }
 
 export interface ProcessAnalyticsEventResult {
@@ -102,6 +103,7 @@ export async function processAnalyticsEventAtomic(
     eventType = "playback.started",
     timestamp,
     watchTimeSeconds = 0,
+    watchedMs = 0,
   } = input;
 
   return await sql.begin(async (tx) => {
@@ -207,6 +209,35 @@ export async function processAnalyticsEventAtomic(
             AND ${timestamp.toISOString()}::timestamptz <= NOW()
           ON CONFLICT (media_id, day) DO UPDATE SET
             play_count = creator_analytics_daily.play_count + 1,
+            updated_at = NOW()
+        `;
+      }
+    }
+
+    if (eventType === "playback.progress" && watchedMs > 0) {
+      const watchProjected = await tx`
+        INSERT INTO creator_analytics_processed_events (event_id, occurred_at)
+        SELECT ${eventId}::uuid, ${timestamp.toISOString()}::timestamptz
+        WHERE ${timestamp.toISOString()}::timestamptz >=
+            ((NOW() AT TIME ZONE 'UTC')::date - 29)::timestamp AT TIME ZONE 'UTC'
+        ON CONFLICT (event_id) DO NOTHING
+        RETURNING event_id
+      `;
+      if (watchProjected.length > 0) {
+        await tx`
+          INSERT INTO creator_analytics_daily (media_id, day, play_count, watch_time_ms, updated_at)
+          SELECT
+            ${mediaId}::uuid,
+            (${timestamp.toISOString()}::timestamptz AT TIME ZONE 'UTC')::date,
+            0,
+            ${watchedMs},
+            NOW()
+          FROM analytics_projection_state
+          WHERE projection_name = 'creator_watch_time'
+            AND ${timestamp.toISOString()}::timestamptz >= collection_started_at
+            AND ${timestamp.toISOString()}::timestamptz <= NOW()
+          ON CONFLICT (media_id, day) DO UPDATE SET
+            watch_time_ms = creator_analytics_daily.watch_time_ms + EXCLUDED.watch_time_ms,
             updated_at = NOW()
         `;
       }

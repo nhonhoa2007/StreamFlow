@@ -70,6 +70,7 @@ export class PlaybackService {
         userId,
         data.sequence,
         data.positionMs,
+        data.watchedMs ?? 0,
       );
     } catch (err: unknown) {
       const msg = (err as Error)?.message;

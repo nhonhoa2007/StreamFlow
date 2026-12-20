@@ -356,6 +356,89 @@ describe("Playback Sessions & Telemetry Integration Tests", () => {
         lastSequence: 2,
       });
     });
+
+    it("caps watchedMs against elapsed session time, omits outbox on ignored PUTs, and rejects >600s", async () => {
+      const startRes = await app.inject({
+        method: "POST",
+        url: `/v1/playback/${sampleMediaId}/start`,
+        headers: { authorization: `Bearer ${userToken}` },
+      });
+      const sessionId = JSON.parse(startRes.body).sessionId as string;
+
+      await dbHandle.client`
+        UPDATE playback_sessions
+        SET started_at = now() - interval '60 seconds'
+        WHERE id = ${sessionId}::uuid
+      `;
+
+      const firstPut = await app.inject({
+        method: "PUT",
+        url: `/v1/playback/sessions/${sessionId}/progress`,
+        headers: { authorization: `Bearer ${userToken}` },
+        payload: { sequence: 1, positionMs: 10000, watchedMs: 10000 },
+      });
+      expect(firstPut.statusCode).toBe(200);
+      expect(JSON.parse(firstPut.body)).toMatchObject({ status: "updated", lastSequence: 1 });
+
+      const [firstOutbox] = await dbHandle.client`
+        SELECT payload
+        FROM outbox_events
+        WHERE event_type = 'playback.progress'
+          AND payload->>'sessionId' = ${sessionId}
+          AND (payload->>'sequence')::int = 1
+      `;
+      expect(firstOutbox?.payload?.watchedMs).toBe(10000);
+
+      // Immediate second PUT claiming 50s watched must be capped to <= elapsed + 5s
+      const secondPut = await app.inject({
+        method: "PUT",
+        url: `/v1/playback/sessions/${sessionId}/progress`,
+        headers: { authorization: `Bearer ${userToken}` },
+        payload: { sequence: 2, positionMs: 20000, watchedMs: 50000 },
+      });
+      expect(secondPut.statusCode).toBe(200);
+      const [secondOutbox] = await dbHandle.client`
+        SELECT payload
+        FROM outbox_events
+        WHERE event_type = 'playback.progress'
+          AND payload->>'sessionId' = ${sessionId}
+          AND (payload->>'sequence')::int = 2
+      `;
+      expect(Number(secondOutbox?.payload?.watchedMs)).toBeGreaterThanOrEqual(0);
+      expect(Number(secondOutbox?.payload?.watchedMs)).toBeLessThanOrEqual(7000);
+
+      // Stale/ignored PUT emits no new outbox event
+      const [{ count: beforeCount }] = await dbHandle.client<{ count: number }[]>`
+        SELECT count(*)::int AS count
+        FROM outbox_events
+        WHERE event_type = 'playback.progress'
+          AND payload->>'sessionId' = ${sessionId}
+      `;
+      const stalePut = await app.inject({
+        method: "PUT",
+        url: `/v1/playback/sessions/${sessionId}/progress`,
+        headers: { authorization: `Bearer ${userToken}` },
+        payload: { sequence: 1, positionMs: 5000, watchedMs: 5000 },
+      });
+      expect(stalePut.statusCode).toBe(200);
+      expect(JSON.parse(stalePut.body).status).toBe("ignored");
+      const [{ count: afterCount }] = await dbHandle.client<{ count: number }[]>`
+        SELECT count(*)::int AS count
+        FROM outbox_events
+        WHERE event_type = 'playback.progress'
+          AND payload->>'sessionId' = ${sessionId}
+      `;
+      expect(afterCount).toBe(beforeCount);
+
+      // Over schema limit (600_000ms) -> 400
+      const invalidPut = await app.inject({
+        method: "PUT",
+        url: `/v1/playback/sessions/${sessionId}/progress`,
+        headers: { authorization: `Bearer ${userToken}` },
+        payload: { sequence: 3, positionMs: 30000, watchedMs: 700000 },
+      });
+      expect(invalidPut.statusCode).toBe(400);
+    });
   });
 
   describe("Playback Manifest & Thumbnail Endpoints", () => {

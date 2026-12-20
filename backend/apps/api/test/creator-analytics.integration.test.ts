@@ -125,12 +125,16 @@ describe("creator analytics HTTP integration", () => {
     expect(body).toMatchObject({
       completeSevenDayWindow: true,
       completeThirtyDayWindow: true,
+      completeSevenDayWatchTimeWindow: false,
+      completeThirtyDayWatchTimeWindow: false,
       items: [
         {
           mediaId: media.id,
           title: media.title,
           playbackStarts7d: 1,
           playbackStarts30d: 3,
+          watchTimeMs7d: 0,
+          watchTimeMs30d: 0,
         },
       ],
     });
@@ -166,12 +170,16 @@ describe("creator analytics HTTP integration", () => {
     expect(response.json()).toMatchObject({
       completeSevenDayWindow: false,
       completeThirtyDayWindow: false,
+      completeSevenDayWatchTimeWindow: false,
+      completeThirtyDayWatchTimeWindow: false,
       items: [
         {
           mediaId: ownedMedia.id,
           title: "Owned media",
           playbackStarts7d: 1,
           playbackStarts30d: 1,
+          watchTimeMs7d: 0,
+          watchTimeMs30d: 0,
         },
       ],
     });
@@ -217,7 +225,7 @@ describe("creator analytics HTTP integration", () => {
       expect(response.headers["cache-control"]).toBe("private, no-store");
       expect(response.json()).toMatchObject({ items: [] });
       expect(response.body).not.toContain(deleted.id);
-      expect(response.body).not.toContain("watchTime");
+      expect(typeof response.json().watchTimeCollectionStartedAt).toBe("string");
     }
   });
 });

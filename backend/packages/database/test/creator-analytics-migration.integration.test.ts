@@ -61,7 +61,17 @@ it("upgrades a populated pre-analytics database without resetting trending or fa
     expect(initialReport).toMatchObject({
       completeSevenDayWindow: false,
       completeThirtyDayWindow: false,
-      items: [{ mediaId, playbackStarts7d: 0, playbackStarts30d: 0 }],
+      completeSevenDayWatchTimeWindow: false,
+      completeThirtyDayWatchTimeWindow: false,
+      items: [
+        {
+          mediaId,
+          playbackStarts7d: 0,
+          playbackStarts30d: 0,
+          watchTimeMs7d: 0,
+          watchTimeMs30d: 0,
+        },
+      ],
     });
     await runMigrations(fixture.databaseUrl);
     expect((await getCreatorAnalytics(handle, ownerId)).collectionStartedAt).toBe(

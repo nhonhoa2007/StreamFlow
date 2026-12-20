@@ -277,6 +277,7 @@ export const playbackSessionsTable = pgTable(
     lastSequence: integer("last_sequence").notNull().default(0),
     sessionSeq: bigserial("session_seq", { mode: "number" }).notNull(),
     startedAt: timestamp("started_at", { withTimezone: true }).defaultNow().notNull(),
+    lastProgressAt: timestamp("last_progress_at", { withTimezone: true }),
     endedAt: timestamp("ended_at", { withTimezone: true }),
   },
   (table) => [index("playback_sessions_user_media_idx").on(table.userId, table.mediaId)],
@@ -635,12 +636,14 @@ export const creatorAnalyticsDailyTable = pgTable(
       .references(() => mediaTable.id, { onDelete: "cascade" }),
     day: date("day", { mode: "string" }).notNull(),
     playCount: bigint("play_count", { mode: "number" }).notNull().default(0),
+    watchTimeMs: bigint("watch_time_ms", { mode: "number" }).notNull().default(0),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
     primaryKey({ columns: [table.mediaId, table.day] }),
     index("creator_analytics_daily_day_media_idx").on(table.day, table.mediaId),
     check("creator_analytics_daily_play_count_nonnegative", sql`${table.playCount} >= 0`),
+    check("creator_analytics_daily_watch_time_nonnegative", sql`${table.watchTimeMs} >= 0`),
   ],
 );
 

@@ -10,6 +10,16 @@ function formatDate(value: string) {
   return new Date(value).toLocaleDateString(undefined, { timeZone: "UTC" });
 }
 
+export function formatWatchTime(ms: number): string {
+  const totalSeconds = Math.max(0, Math.floor(ms / 1000));
+  if (totalSeconds < 60) return `${totalSeconds}s`;
+  const totalMinutes = Math.floor(totalSeconds / 60);
+  if (totalMinutes < 60) return `${totalMinutes}m`;
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return `${hours}h ${minutes}m`;
+}
+
 export function CreatorAnalyticsView({
   report,
   loading,
@@ -59,24 +69,56 @@ export function CreatorAnalyticsView({
                 </p>
               ),
           )}
+          <p className="mb-3 text-sm text-sf-text-muted">
+            Watch time counts time the player was actually playing, excluding pauses, buffering and
+            seeking. Measurement began on{" "}
+            <time dateTime={report.watchTimeCollectionStartedAt}>
+              {formatDate(report.watchTimeCollectionStartedAt)}
+            </time>{" "}
+            (UTC).
+          </p>
+          {[
+            { days: 7, complete: report.completeSevenDayWatchTimeWindow },
+            { days: 30, complete: report.completeThirtyDayWatchTimeWindow },
+          ].map(
+            ({ days, complete }) =>
+              !complete && (
+                <p key={`watch-${days}`} className="mb-3 text-xs text-sf-text-muted">
+                  The {days}-day watch-time window is still building; its total includes only
+                  collected days.
+                </p>
+              ),
+          )}
           <div className="rounded-lg border border-white/10 bg-sf-surface">
             <table className="w-full table-fixed text-left text-sm">
               <thead className="border-b border-white/10 text-xs text-sf-text-muted">
                 <tr>
-                  <th scope="col" className="w-1/2 p-3 font-medium">
+                  <th scope="col" className="w-2/5 p-3 font-medium">
                     Title
                   </th>
                   <th
                     scope="col"
                     className="px-1 py-3 text-right wrap-anywhere sm:px-3 font-medium"
                   >
-                    7 UTC days
+                    Starts 7 UTC days
                   </th>
                   <th
                     scope="col"
                     className="px-1 py-3 text-right wrap-anywhere sm:px-3 font-medium"
                   >
-                    30 UTC days
+                    Starts 30 UTC days
+                  </th>
+                  <th
+                    scope="col"
+                    className="px-1 py-3 text-right wrap-anywhere sm:px-3 font-medium"
+                  >
+                    Watch time 7d
+                  </th>
+                  <th
+                    scope="col"
+                    className="px-1 py-3 text-right wrap-anywhere sm:px-3 font-medium"
+                  >
+                    Watch time 30d
                   </th>
                 </tr>
               </thead>
@@ -91,6 +133,12 @@ export function CreatorAnalyticsView({
                     </td>
                     <td className="px-1 py-3 text-right wrap-anywhere sm:px-3 tabular-nums">
                       {item.playbackStarts30d}
+                    </td>
+                    <td className="px-1 py-3 text-right wrap-anywhere sm:px-3 tabular-nums">
+                      {formatWatchTime(item.watchTimeMs7d)}
+                    </td>
+                    <td className="px-1 py-3 text-right wrap-anywhere sm:px-3 tabular-nums">
+                      {formatWatchTime(item.watchTimeMs30d)}
                     </td>
                   </tr>
                 ))}

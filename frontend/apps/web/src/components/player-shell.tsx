@@ -8,6 +8,7 @@ import { fetchPlaybackManifest, updatePlaybackProgress } from "../lib/media-api"
 import { usePlayback } from "../lib/playback-context";
 import { ProgressSync } from "../lib/progress-sync";
 import { useDialogFocus } from "../lib/use-dialog-focus";
+import { WatchTimeAccumulator } from "../lib/watch-time";
 import { MediaArtwork } from "./media-artwork";
 import { MediaControls } from "./media-controls";
 import { formatMediaDuration } from "./media-primitives";
@@ -30,10 +31,12 @@ export function PlayerShell() {
   const lastSave = useRef(0);
   const sync = useRef<{ ownerId: string; sessionId: string; tracker: ProgressSync } | null>(null);
   const loaded = useRef(false);
+  const watchTime = useRef(new WatchTimeAccumulator());
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: reset progress tracker whenever account changes.
   useEffect(() => {
     sync.current = null;
+    watchTime.current.reset();
   }, [ownerId]);
 
   useEffect(() => {
@@ -53,6 +56,7 @@ export function PlayerShell() {
     let cancelled = false;
     loaded.current = false;
     lastSave.current = 0;
+    watchTime.current.reset();
     setQuality(-1);
     setLevels([]);
     setBuffering(true);
@@ -142,7 +146,8 @@ export function PlayerShell() {
         ),
       };
     }
-    void sync.current.tracker.push(positionMs);
+    const watchedMs = watchTime.current.take(performance.now());
+    void sync.current.tracker.push(positionMs, watchedMs);
   }
 
   useEffect(() => {
@@ -225,19 +230,35 @@ export function PlayerShell() {
                 }}
                 onPlaying={() => {
                   setBuffering(false);
+                  watchTime.current.start(performance.now());
                   dispatch({ type: "STATUS", status: "playing" });
                   if (item) playback.reportPlaying(item.id, state.requestId, state.sessionId);
                 }}
-                onWaiting={() => setBuffering(true)}
+                onWaiting={() => {
+                  watchTime.current.stop(performance.now());
+                  setBuffering(true);
+                }}
+                onSeeking={() => watchTime.current.stop(performance.now())}
+                onSeeked={() => {
+                  const video = mediaRef.current;
+                  if (video && !video.paused && video.readyState >= 3) {
+                    watchTime.current.start(performance.now());
+                  }
+                }}
+                onEmptied={() => watchTime.current.stop(performance.now())}
                 onCanPlay={() => setBuffering(false)}
                 onPause={() => {
+                  watchTime.current.stop(performance.now());
                   if (loaded.current && latest.current.playback.state.status !== "error") {
                     dispatch({ type: "STATUS", status: "paused" });
                     saveProgress(true);
                   }
                 }}
                 onTimeUpdate={() => saveProgress()}
-                onEnded={() => latest.current.playback.playNext()}
+                onEnded={() => {
+                  watchTime.current.stop(performance.now());
+                  latest.current.playback.playNext();
+                }}
                 onError={() => {
                   if (item)
                     dispatch({

@@ -6,17 +6,22 @@ vi.mock("./auth-fetch", () => ({ authenticatedFetch: vi.fn() }));
 
 const report = {
   collectionStartedAt: "2026-11-26T12:00:00.000Z",
+  watchTimeCollectionStartedAt: "2026-12-21T00:00:00.000Z",
   sevenDayWindowStart: "2026-11-20T00:00:00.000Z",
   thirtyDayWindowStart: "2026-10-28T00:00:00.000Z",
   windowEnd: "2026-11-26T13:00:00.000Z",
   completeSevenDayWindow: false,
   completeThirtyDayWindow: false,
+  completeSevenDayWatchTimeWindow: false,
+  completeThirtyDayWatchTimeWindow: false,
   items: [
     {
       mediaId: "11111111-1111-4111-8111-111111111111",
       title: "My video",
       playbackStarts7d: 2,
       playbackStarts30d: 4,
+      watchTimeMs7d: 90_000,
+      watchTimeMs30d: 180_000,
     },
   ],
 };

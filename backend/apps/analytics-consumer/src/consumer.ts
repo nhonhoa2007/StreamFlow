@@ -38,6 +38,7 @@ export function createAnalyticsConsumer(
   const processMessage = async (msg: AnalyticsEventMessage): Promise<{ processed: boolean }> => {
     if (msg.eventType === "playback.started" || msg.eventType === "playback.progress") {
       const watchTimeSeconds = Number(msg.payload?.watchTimeSeconds || 0);
+      const watchedMs = Math.max(0, Math.floor(Number(msg.payload?.watchedMs) || 0));
       return await processAnalyticsEventAtomic(dbHandle.client, {
         eventId: msg.eventId,
         consumerGroup,
@@ -45,6 +46,7 @@ export function createAnalyticsConsumer(
         eventType: msg.eventType,
         timestamp: new Date(msg.createdAt),
         watchTimeSeconds,
+        watchedMs,
       });
     }
     return { processed: false };
