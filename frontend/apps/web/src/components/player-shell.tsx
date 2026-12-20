@@ -15,11 +15,12 @@ import { formatMediaDuration } from "./media-primitives";
 export function PlayerShell() {
   const playback = usePlayback();
   const { state, mediaRef, dispatch, flushRef } = playback;
-  const { accessToken } = useAuth();
+  const { user, accessToken } = useAuth();
+  const ownerId = user?.id ?? null;
   const dialogRef = useRef<HTMLDialogElement>(null);
   useDialogFocus(dialogRef);
-  const latest = useRef({ playback, accessToken });
-  latest.current = { playback, accessToken };
+  const latest = useRef({ playback, accessToken, ownerId });
+  latest.current = { playback, accessToken, ownerId };
   const hlsRef = useRef<ReturnType<typeof attachHlsPlayback> | null>(null);
   const [levels, setLevels] = useState<{ id: number; label: string }[]>([]);
   const [quality, setQuality] = useState(-1);
@@ -27,8 +28,13 @@ export function PlayerShell() {
   const [playbackRate, setPlaybackRate] = useState(1);
   const [subtitleUrl, setSubtitleUrl] = useState<string | undefined>();
   const lastSave = useRef(0);
-  const sync = useRef<{ sessionId: string; tracker: ProgressSync } | null>(null);
+  const sync = useRef<{ ownerId: string; sessionId: string; tracker: ProgressSync } | null>(null);
   const loaded = useRef(false);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset progress tracker whenever account changes.
+  useEffect(() => {
+    sync.current = null;
+  }, [ownerId]);
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -104,20 +110,31 @@ export function PlayerShell() {
   function saveProgress(force = false) {
     const { state: current } = latest.current.playback;
     const token = latest.current.accessToken;
+    const currentOwnerId = latest.current.ownerId;
     const video = mediaRef.current;
     if (!video || !loaded.current || !current.currentItem) return;
     const positionMs = Math.floor(video.currentTime * 1000);
     dispatch({ type: "PROGRESS", positionMs });
-    if (!token || !current.sessionId || (!force && Date.now() - lastSave.current < 10000)) return;
+    if (
+      !token ||
+      !currentOwnerId ||
+      !current.sessionId ||
+      (!force && Date.now() - lastSave.current < 10000)
+    )
+      return;
     lastSave.current = Date.now();
     const sessionId = current.sessionId;
-    if (sync.current?.sessionId !== sessionId) {
+    if (sync.current?.sessionId !== sessionId || sync.current?.ownerId !== currentOwnerId) {
       sync.current = {
+        ownerId: currentOwnerId,
         sessionId,
         tracker: new ProgressSync(
           (payload) => updatePlaybackProgress(token, sessionId, payload),
           () => {
-            if (latest.current.playback.state.sessionId === sessionId)
+            if (
+              latest.current.ownerId === currentOwnerId &&
+              latest.current.playback.state.sessionId === sessionId
+            )
               latest.current.playback.setNotice(
                 "Your progress couldn't be synced. Playback will continue.",
               );

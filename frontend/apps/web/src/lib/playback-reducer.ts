@@ -41,7 +41,8 @@ export type PlaybackAction =
   | { type: "EXPAND"; expanded: boolean }
   | { type: "ERROR"; error: string; mediaId?: string }
   | { type: "RETRY" }
-  | { type: "CLOSE" };
+  | { type: "CLOSE" }
+  | { type: "RESET_OWNER" };
 export function playbackReducer(state: PlaybackState, action: PlaybackAction): PlaybackState {
   switch (action.type) {
     case "PLAY":
@@ -90,5 +91,11 @@ export function playbackReducer(state: PlaybackState, action: PlaybackAction): P
       return { ...state, status: "loading", error: null, revision: state.revision + 1 };
     case "CLOSE":
       return { ...initialPlaybackState, queue: state.queue, revision: state.revision + 1 };
+    case "RESET_OWNER":
+      return {
+        ...initialPlaybackState,
+        revision: state.revision + 1,
+        requestId: state.requestId + 1,
+      };
   }
 }

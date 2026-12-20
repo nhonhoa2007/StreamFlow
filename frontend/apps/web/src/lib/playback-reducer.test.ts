@@ -64,6 +64,25 @@ describe("playbackReducer", () => {
     expect(state.currentItem).toBeNull();
     expect(state.queue).toEqual([audio]);
   });
+  it("clears playback state, queue, and bumps revision and requestId on RESET_OWNER", () => {
+    const active = playbackReducer(
+      playbackReducer(initialPlaybackState, {
+        type: "PLAY",
+        item: film,
+        sessionPending: true,
+        requestId: 5,
+      }),
+      { type: "ENQUEUE", item: audio },
+    );
+    const reset = playbackReducer(active, { type: "RESET_OWNER" });
+    expect(reset.currentItem).toBeNull();
+    expect(reset.sessionId).toBeNull();
+    expect(reset.sessionPending).toBe(false);
+    expect(reset.queue).toEqual([]);
+    expect(reset.expanded).toBe(false);
+    expect(reset.revision).toBe(active.revision + 1);
+    expect(reset.requestId).toBe(active.requestId + 1);
+  });
   it("ignores late async session and error responses for an old selection", () => {
     const state = playbackReducer(initialPlaybackState, { type: "PLAY", item: audio });
     expect(

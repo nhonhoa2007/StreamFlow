@@ -46,17 +46,33 @@ const PlaybackContext = createContext<PlaybackContextValue | null>(null);
 export function PlaybackProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(playbackReducer, initialPlaybackState);
   const [notice, setNotice] = useState("");
-  const { accessToken } = useAuth();
+  const { user, accessToken } = useAuth();
+  const ownerId = user?.id ?? null;
+  const currentOwner = useRef(ownerId);
+  currentOwner.current = ownerId;
+  const previousOwner = useRef(ownerId);
   const mediaRef = useRef<HTMLVideoElement>(null);
   const flushRef = useRef<(() => void) | null>(null);
   const requestId = useRef(0);
   const discoveryPlayback = useRef(new DiscoveryPlaybackTracker());
   const playbackActivity = useRef(new PlaybackActivityTracker());
 
+  useEffect(() => {
+    if (previousOwner.current === ownerId) return;
+    previousOwner.current = ownerId;
+    mediaRef.current?.pause();
+    requestId.current += 1;
+    discoveryPlayback.current.clear();
+    playbackActivity.current.clear();
+    setNotice("");
+    dispatch({ type: "RESET_OWNER" });
+  }, [ownerId]);
+
   const play = useCallback(
     async (item: MediaItem, positionMs?: number, attribution?: DiscoveryAttribution) => {
       flushRef.current?.();
       const request = ++requestId.current;
+      const requestedOwner = ownerId;
       clearDiscoverySelection();
       discoveryPlayback.current.begin(request, item.id, accessToken, attribution);
       playbackActivity.current.begin(request, accessToken, null);
@@ -70,7 +86,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       setNotice("");
       if (accessToken) {
         const result = await startPlayback(accessToken, item.id);
-        if (request !== requestId.current) return;
+        if (request !== requestId.current || currentOwner.current !== requestedOwner) return;
         if (result.data) {
           playbackActivity.current.setSession(request, result.data.sessionId);
           dispatch({
@@ -86,7 +102,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [accessToken],
+    [accessToken, ownerId],
   );
   useEffect(() => {
     if (!notice) return;
