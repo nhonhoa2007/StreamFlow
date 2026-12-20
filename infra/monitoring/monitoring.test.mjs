@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
-import { checkBackupStatus } from "./backup-status.mjs";
+import { checkBackupStatus, formatBackupMetrics } from "./backup-status.mjs";
 
 test("monitoring infrastructure contains Prometheus scrape config, alerts, and Grafana dashboard", () => {
   const promPath = path.resolve("infra/monitoring/prometheus.yml");
@@ -26,6 +26,10 @@ test("monitoring infrastructure contains Prometheus scrape config, alerts, and G
   assert.match(alertsContent, /alert:\s*PostgresConnectionSaturation/);
   assert.match(alertsContent, /alert:\s*QueueLagHigh/);
   assert.match(alertsContent, /alert:\s*StreamFlowMetricsCollectionFailed/);
+  assert.match(alertsContent, /name:\s*streamflow-backup-alerts/);
+  assert.match(alertsContent, /alert:\s*BackupStatusMissing/);
+  assert.match(alertsContent, /alert:\s*BackupStatusStaleReport/);
+  assert.match(alertsContent, /alert:\s*BackupOrWalUnhealthy/);
 
   // 3. Grafana Dashboard JSON
   const dashContent = fs.readFileSync(dashPath, "utf-8");
@@ -194,4 +198,97 @@ test("offline CLI reads only stdin, returns actionable exit codes and omits raw 
   const invalid = run("{do-not-print");
   assert.equal(invalid.status, 2);
   assert.doesNotMatch(invalid.stdout + invalid.stderr, /do-not-print/);
+});
+
+test("formatBackupMetrics and --prometheus CLI expose sanitized health and age gauges", () => {
+  const fixedSeconds = Math.floor(now / 1000);
+  const healthyResults = checkBackupStatus("local", localStatus(), now);
+  const healthyMetrics = formatBackupMetrics("local", healthyResults, fixedSeconds);
+  assert.match(
+    healthyMetrics,
+    /streamflow_backup_status_healthy\{scope="local",job="database"\} 1/,
+  );
+  assert.match(healthyMetrics, /streamflow_backup_status_healthy\{scope="local",job="objects"\} 1/);
+  assert.match(healthyMetrics, /streamflow_backup_status_healthy\{scope="local",job="wal"\} 1/);
+  assert.match(
+    healthyMetrics,
+    /streamflow_backup_last_success_age_seconds\{scope="local",job="database"\} 60/,
+  );
+  assert.match(
+    healthyMetrics,
+    new RegExp(`streamflow_backup_status_generated_at_seconds\\{scope="local"\\} ${fixedSeconds}`),
+  );
+
+  // Missing, stale, future, and newer-failure states mark job unhealthy and omit age when null
+  const degraded = localStatus();
+  degraded.jobs.databaseLastsuccess = undefined;
+  degraded.jobs.objectsLastsuccess.completedAt = ago(2 * hour);
+  degraded.wal.lastArchivedTime = ago(-10_000);
+  degraded.jobs.objectsLastfailure = { failedAt: ago(1_000) };
+  const degradedResults = checkBackupStatus("local", degraded, now);
+  const degradedMetrics = formatBackupMetrics("local", degradedResults, fixedSeconds);
+  assert.match(
+    degradedMetrics,
+    /streamflow_backup_status_healthy\{scope="local",job="database"\} 0/,
+  );
+  assert.match(
+    degradedMetrics,
+    /streamflow_backup_status_healthy\{scope="local",job="objects"\} 0/,
+  );
+  assert.match(degradedMetrics, /streamflow_backup_status_healthy\{scope="local",job="wal"\} 0/);
+  assert.doesNotMatch(
+    degradedMetrics,
+    /streamflow_backup_last_success_age_seconds\{scope="local",job="database"\}/,
+  );
+  assert.doesNotMatch(
+    degradedMetrics,
+    /streamflow_backup_last_success_age_seconds\{scope="local",job="wal"\}/,
+  );
+  assert.match(
+    degradedMetrics,
+    /streamflow_backup_last_success_age_seconds\{scope="local",job="objects"\} 7200/,
+  );
+
+  // Recovery returns job to 1
+  const recovered = localStatus();
+  recovered.jobs.databaseLastfailure = { failedAt: ago(120_000) };
+  const recoveredMetrics = formatBackupMetrics(
+    "local",
+    checkBackupStatus("local", recovered, now),
+    fixedSeconds,
+  );
+  assert.match(
+    recoveredMetrics,
+    /streamflow_backup_status_healthy\{scope="local",job="database"\} 1/,
+  );
+
+  // CLI --prometheus omits raw fields and exits 0 healthy / 1 unhealthy
+  const status = localStatus();
+  const recent = new Date().toISOString();
+  status.jobs.databaseLastsuccess.completedAt = recent;
+  status.jobs.objectsLastsuccess.completedAt = recent;
+  status.wal.lastArchivedTime = recent;
+  status.jobs.databaseLastsuccess.database = { systemIdentifier: "secret-sys-id" };
+  const cliHealthy = spawnSync(
+    process.execPath,
+    ["infra/monitoring/backup-status.mjs", "local", "--prometheus"],
+    { encoding: "utf8", env: {}, input: JSON.stringify(status) },
+  );
+  assert.equal(cliHealthy.status, 0, cliHealthy.stderr);
+  assert.match(
+    cliHealthy.stdout,
+    /streamflow_backup_status_healthy\{scope="local",job="database"\} 1/,
+  );
+  assert.doesNotMatch(cliHealthy.stdout + cliHealthy.stderr, /secret-sys-id/);
+
+  const cliUnhealthy = spawnSync(
+    process.execPath,
+    ["infra/monitoring/backup-status.mjs", "local", "--prometheus"],
+    { encoding: "utf8", env: {}, input: "{}" },
+  );
+  assert.equal(cliUnhealthy.status, 1);
+  assert.match(
+    cliUnhealthy.stdout,
+    /streamflow_backup_status_healthy\{scope="local",job="database"\} 0/,
+  );
 });
