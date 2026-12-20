@@ -2,6 +2,7 @@ import type { DiscoverySource, MediaMetadata, MediaTaskPayload } from "@streamfl
 import { sql } from "drizzle-orm";
 import {
   bigint,
+  bigserial,
   check,
   date,
   index,
@@ -274,6 +275,7 @@ export const playbackSessionsTable = pgTable(
       .notNull()
       .references(() => mediaTable.id, { onDelete: "cascade" }),
     lastSequence: integer("last_sequence").notNull().default(0),
+    sessionSeq: bigserial("session_seq", { mode: "number" }).notNull(),
     startedAt: timestamp("started_at", { withTimezone: true }).defaultNow().notNull(),
     endedAt: timestamp("ended_at", { withTimezone: true }),
   },
@@ -291,6 +293,9 @@ export const playbackProgressTable = pgTable(
       .references(() => mediaTable.id, { onDelete: "cascade" }),
     positionMs: integer("position_ms").notNull().default(0),
     lastSequence: integer("last_sequence").notNull().default(0),
+    activeSessionId: uuid("active_session_id").references(() => playbackSessionsTable.id, {
+      onDelete: "set null",
+    }),
     updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [

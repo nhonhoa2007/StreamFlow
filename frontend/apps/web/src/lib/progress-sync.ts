@@ -21,7 +21,7 @@ export class ProgressSync {
       let positionMs = this.pending;
       this.pending = null;
       let result = await this.save({ sequence: ++this.sequence, positionMs });
-      if (result.data?.status === "ignored") {
+      if (result.data?.status === "ignored" && result.data.reason !== "superseded_session") {
         this.sequence = Math.max(this.sequence, result.data.lastSequence);
         positionMs = this.pending ?? positionMs;
         this.pending = null;

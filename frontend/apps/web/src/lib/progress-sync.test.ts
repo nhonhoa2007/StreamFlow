@@ -51,4 +51,27 @@ describe("playback progress synchronization", () => {
     await done;
     expect(writes).toEqual([1000, 3000]);
   });
+  it("does not retry when superseded by a newer session", async () => {
+    const writes: number[] = [];
+    let errors = 0;
+    const sync = new ProgressSync(
+      async (payload) => {
+        writes.push(payload.sequence);
+        return {
+          data: {
+            status: "ignored",
+            reason: "superseded_session",
+            lastSequence: 1,
+            positionMs: 55000,
+          },
+        };
+      },
+      () => {
+        errors += 1;
+      },
+    );
+    await sync.push(51000);
+    expect(writes).toEqual([1]);
+    expect(errors).toBe(1);
+  });
 });

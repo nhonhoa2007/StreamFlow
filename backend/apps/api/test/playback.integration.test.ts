@@ -255,6 +255,107 @@ describe("Playback Sessions & Telemetry Integration Tests", () => {
       const startBody = JSON.parse(startRes.body);
       expect(startBody.positionMs).toBe(90000);
     });
+
+    it("enforces latest-session-wins across sessions (A100 -> B1, late A101, backward seek, duplicates)", async () => {
+      const startARes = await app.inject({
+        method: "POST",
+        url: `/v1/playback/${sampleMediaId}/start`,
+        headers: { authorization: `Bearer ${userToken}` },
+      });
+      const sessionA = JSON.parse(startARes.body).sessionId as string;
+
+      const updateARes = await app.inject({
+        method: "PUT",
+        url: `/v1/playback/sessions/${sessionA}/progress`,
+        headers: { authorization: `Bearer ${userToken}` },
+        payload: { sequence: 100, positionMs: 50000 },
+      });
+      expect(updateARes.statusCode).toBe(200);
+      expect(JSON.parse(updateARes.body)).toMatchObject({
+        status: "updated",
+        positionMs: 50000,
+        lastSequence: 100,
+      });
+
+      const startBRes = await app.inject({
+        method: "POST",
+        url: `/v1/playback/${sampleMediaId}/start`,
+        headers: { authorization: `Bearer ${userToken}` },
+      });
+      const sessionB = JSON.parse(startBRes.body).sessionId as string;
+      expect(JSON.parse(startBRes.body).positionMs).toBe(50000);
+
+      // Session B starts at sequence 1 and succeeds despite Session A reaching 100
+      const updateB1 = await app.inject({
+        method: "PUT",
+        url: `/v1/playback/sessions/${sessionB}/progress`,
+        headers: { authorization: `Bearer ${userToken}` },
+        payload: { sequence: 1, positionMs: 55000 },
+      });
+      expect(updateB1.statusCode).toBe(200);
+      expect(JSON.parse(updateB1.body)).toMatchObject({
+        status: "updated",
+        positionMs: 55000,
+        lastSequence: 1,
+      });
+
+      // Late request from Session A with higher sequence is ignored
+      const lateA = await app.inject({
+        method: "PUT",
+        url: `/v1/playback/sessions/${sessionA}/progress`,
+        headers: { authorization: `Bearer ${userToken}` },
+        payload: { sequence: 101, positionMs: 51000 },
+      });
+      expect(lateA.statusCode).toBe(200);
+      expect(JSON.parse(lateA.body)).toMatchObject({
+        status: "ignored",
+        reason: "superseded_session",
+        positionMs: 55000,
+        lastSequence: 1,
+      });
+
+      // Backward seek in active Session B succeeds
+      const backwardB = await app.inject({
+        method: "PUT",
+        url: `/v1/playback/sessions/${sessionB}/progress`,
+        headers: { authorization: `Bearer ${userToken}` },
+        payload: { sequence: 2, positionMs: 10000 },
+      });
+      expect(backwardB.statusCode).toBe(200);
+      expect(JSON.parse(backwardB.body)).toMatchObject({
+        status: "updated",
+        positionMs: 10000,
+        lastSequence: 2,
+      });
+
+      // Duplicate/out-of-order in Session B is ignored with stale_sequence
+      const dupB = await app.inject({
+        method: "PUT",
+        url: `/v1/playback/sessions/${sessionB}/progress`,
+        headers: { authorization: `Bearer ${userToken}` },
+        payload: { sequence: 1, positionMs: 42000 },
+      });
+      expect(dupB.statusCode).toBe(200);
+      expect(JSON.parse(dupB.body)).toMatchObject({
+        status: "ignored",
+        reason: "stale_sequence",
+        positionMs: 10000,
+        lastSequence: 2,
+      });
+      const dupB2 = await app.inject({
+        method: "PUT",
+        url: `/v1/playback/sessions/${sessionB}/progress`,
+        headers: { authorization: `Bearer ${userToken}` },
+        payload: { sequence: 2, positionMs: 43000 },
+      });
+      expect(dupB2.statusCode).toBe(200);
+      expect(JSON.parse(dupB2.body)).toMatchObject({
+        status: "ignored",
+        reason: "stale_sequence",
+        positionMs: 10000,
+        lastSequence: 2,
+      });
+    });
   });
 
   describe("Playback Manifest & Thumbnail Endpoints", () => {

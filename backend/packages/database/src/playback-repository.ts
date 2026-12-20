@@ -37,6 +37,15 @@ export async function startPlaybackSession<
 
     const positionMs = progress?.positionMs ?? 0;
 
+    if (progress) {
+      await tx
+        .update(playbackProgressTable)
+        .set({ activeSessionId: session.id, lastSequence: 0 })
+        .where(
+          and(eq(playbackProgressTable.userId, userId), eq(playbackProgressTable.mediaId, mediaId)),
+        );
+    }
+
     await tx.insert(outboxEventsTable).values({
       aggregateType: "playback",
       aggregateId: mediaId,
@@ -73,7 +82,7 @@ export async function updatePlaybackProgressMonotonic(
   return sqlClient.begin(async (sql) => {
     // 1. Check session
     const sessions = await sql`
-      SELECT id, media_id, last_sequence
+      SELECT id, media_id, last_sequence, session_seq
       FROM playback_sessions
       WHERE id = ${sessionId}::uuid AND user_id = ${userId}::uuid
       FOR UPDATE;
@@ -86,6 +95,7 @@ export async function updatePlaybackProgressMonotonic(
     const session = sessions[0];
     const mediaId = session.media_id as string;
     const sessionLastSeq = session.last_sequence as number;
+    const sessionSeq = session.session_seq as string | number;
 
     // 2. Monotonic sequence check against session
     if (sequence <= sessionLastSeq) {
@@ -102,27 +112,16 @@ export async function updatePlaybackProgressMonotonic(
       };
     }
 
-    // 3. Upsert playback_progress with monotonic condition
-    const upsertRes = await sql`
-      INSERT INTO playback_progress (user_id, media_id, position_ms, last_sequence, updated_at)
-      VALUES (${userId}::uuid, ${mediaId}::uuid, ${positionMs}, ${sequence}, now())
-      ON CONFLICT (user_id, media_id) DO UPDATE
-      SET position_ms = EXCLUDED.position_ms,
-          last_sequence = EXCLUDED.last_sequence,
-          updated_at = now()
-      WHERE playback_progress.last_sequence < EXCLUDED.last_sequence
-      RETURNING position_ms, last_sequence;
+    // 3. Enforce latest-session-wins across sessions for the same (user, media)
+    const newerSessions = await sql`
+      SELECT id
+      FROM playback_sessions
+      WHERE user_id = ${userId}::uuid
+        AND media_id = ${mediaId}::uuid
+        AND session_seq > ${sessionSeq}::bigint
+      LIMIT 1;
     `;
-
-    // 4. Advance session last_sequence
-    await sql`
-      UPDATE playback_sessions
-      SET last_sequence = ${sequence}
-      WHERE id = ${sessionId}::uuid;
-    `;
-
-    if (upsertRes.length === 0) {
-      // Progress had higher sequence from another session
+    if (newerSessions.length > 0) {
       const currentProg = await sql`
         SELECT position_ms, last_sequence
         FROM playback_progress
@@ -130,7 +129,46 @@ export async function updatePlaybackProgressMonotonic(
       `;
       return {
         status: "ignored",
-        reason: "stale_sequence",
+        reason: "superseded_session",
+        lastSequence: currentProg[0]?.last_sequence ?? sessionLastSeq,
+        positionMs: currentProg[0]?.position_ms ?? positionMs,
+      };
+    }
+
+    // 4. Upsert playback_progress with active-session and monotonic conditions
+    const upsertRes = await sql`
+      INSERT INTO playback_progress (user_id, media_id, position_ms, last_sequence, active_session_id, updated_at)
+      VALUES (${userId}::uuid, ${mediaId}::uuid, ${positionMs}, ${sequence}, ${sessionId}::uuid, now())
+      ON CONFLICT (user_id, media_id) DO UPDATE
+      SET position_ms = EXCLUDED.position_ms,
+          last_sequence = EXCLUDED.last_sequence,
+          active_session_id = EXCLUDED.active_session_id,
+          updated_at = now()
+      WHERE (playback_progress.active_session_id IS NULL OR playback_progress.active_session_id = EXCLUDED.active_session_id)
+        AND playback_progress.last_sequence < EXCLUDED.last_sequence
+      RETURNING position_ms, last_sequence;
+    `;
+
+    // 5. Advance session last_sequence
+    await sql`
+      UPDATE playback_sessions
+      SET last_sequence = ${sequence}
+      WHERE id = ${sessionId}::uuid;
+    `;
+
+    if (upsertRes.length === 0) {
+      const currentProg = await sql`
+        SELECT position_ms, last_sequence, active_session_id
+        FROM playback_progress
+        WHERE user_id = ${userId}::uuid AND media_id = ${mediaId}::uuid
+      `;
+      const activeSessionId = currentProg[0]?.active_session_id as string | null | undefined;
+      return {
+        status: "ignored",
+        reason:
+          activeSessionId && activeSessionId !== sessionId
+            ? "superseded_session"
+            : "stale_sequence",
         lastSequence: currentProg[0]?.last_sequence ?? sequence,
         positionMs: currentProg[0]?.position_ms ?? positionMs,
       };
