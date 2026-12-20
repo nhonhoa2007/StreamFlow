@@ -49,6 +49,7 @@ export function KkphimDetails({
   const playerAnchor = useRef<HTMLDivElement>(null);
   const resumeStarted = useRef(false);
   const flushPlayback = useRef<() => Promise<void>>(async () => {});
+  const intentId = useRef(0);
   const ownerId = user?.id ?? null;
   const currentOwner = useRef(ownerId);
   currentOwner.current = ownerId;
@@ -62,6 +63,7 @@ export function KkphimDetails({
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: clear active playback when owner or provider movie changes.
   useEffect(() => {
+    intentId.current += 1;
     resumeStarted.current = false;
     void flushPlayback.current();
     setSelection(null);
@@ -110,8 +112,9 @@ export function KkphimDetails({
       const requestedBy = ownerId;
       const episode = movie.servers[next.serverIndex]?.episodes[next.episodeIndex];
       if (!episode || !isPlayableEpisode(episode)) return;
+      const intent = ++intentId.current;
       await flushPlayback.current();
-      if (currentOwner.current !== requestedBy) return;
+      if (intent !== intentId.current || currentOwner.current !== requestedBy) return;
       localPlayback.mediaRef.current?.pause();
       localPlayback.close();
       setFeedback("");
@@ -122,7 +125,7 @@ export function KkphimDetails({
           episodeKey: episode.slug,
           episodeName: episode.name,
         });
-        if (currentOwner.current !== requestedBy) return;
+        if (intent !== intentId.current || currentOwner.current !== requestedBy) return;
         if (started.data) {
           setPlaybackSession({
             sessionId: started.data.sessionId,
@@ -190,6 +193,7 @@ export function KkphimDetails({
   }
 
   function closeEpisode() {
+    intentId.current += 1;
     void flushPlayback.current();
     setSelection(null);
     setPlaybackSession(null);
@@ -307,7 +311,7 @@ export function KkphimDetails({
                   if (selection) {
                     const next = selectKkphimServer(movie.servers, index, activeEpisode?.slug);
                     if (next) playSelectedEpisode(next);
-                    else setSelection(null);
+                    else closeEpisode();
                   }
                 }}
               >
