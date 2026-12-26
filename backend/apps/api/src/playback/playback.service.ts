@@ -1,11 +1,13 @@
 import { Inject, Injectable, NotFoundException } from "@nestjs/common";
 import { LOCAL_PUBLIC_MEDIA_BUCKET } from "@streamflow/config";
-import type {
-  PlaybackManifestResponse,
-  ProgressResponse,
-  RenditionProfile,
-  StartPlaybackResponse,
-  UpdateProgress,
+import {
+  type PlaybackManifestResponse,
+  type ProgressResponse,
+  type RenditionProfile,
+  STANDARD_VIDEO_RENDITIONS,
+  type StartPlaybackResponse,
+  type UpdateProgress,
+  fitPrivateRenditionDimensions,
 } from "@streamflow/contracts";
 import {
   type DatabaseHandle,
@@ -172,33 +174,23 @@ export class PlaybackService {
         !a.objectKey.endsWith("/master.m3u8"),
     );
 
-    const renditions: RenditionProfile[] = variantAssets.map((va) => {
-      const filename = va.objectKey.split("/").pop() || "";
+    const sourceWidth = media.metadata?.width;
+    const sourceHeight = media.metadata?.height;
+    const privatePublication = masterAsset.objectKey.startsWith(`published/${media.id}/`);
+    const renditions: RenditionProfile[] = variantAssets.map((asset) => {
+      const filename = asset.objectKey.split("/").pop() || "";
       const name = filename.replace(".m3u8", "");
-      let width = 1280;
-      let height = 720;
-      let videoBitrateKbps = 2200;
-      let audioBitrateKbps = 128;
-
-      if (name === "1080p") {
-        width = 1920;
-        height = 1080;
-        videoBitrateKbps = 4500;
-        audioBitrateKbps = 192;
-      } else if (name === "360p") {
-        width = 640;
-        height = 360;
-        videoBitrateKbps = 800;
-        audioBitrateKbps = 96;
-      }
-
+      const profile = STANDARD_VIDEO_RENDITIONS.find((profile) => profile.name === name);
+      const standard = profile ?? STANDARD_VIDEO_RENDITIONS[1];
+      const dimensions =
+        privatePublication && profile && sourceWidth && sourceHeight
+          ? fitPrivateRenditionDimensions(sourceWidth, sourceHeight, profile)
+          : { width: standard.width, height: standard.height };
       return {
+        ...standard,
+        ...dimensions,
         name,
-        width,
-        height,
-        videoBitrateKbps,
-        audioBitrateKbps,
-        playlistKey: va.objectKey,
+        playlistKey: asset.objectKey,
       };
     });
 

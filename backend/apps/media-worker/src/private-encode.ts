@@ -2,11 +2,12 @@ import { type ExecException, execFile } from "node:child_process";
 import { lstat, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
-import type {
-  ClassificationLabel,
-  MediaMetadata,
-  MediaType,
-  RenditionProfile,
+import {
+  type ClassificationLabel,
+  type MediaMetadata,
+  type MediaType,
+  type RenditionProfile,
+  fitPrivateRenditionDimensions,
 } from "@streamflow/contracts";
 import { classifyMedia } from "./classification.js";
 import { buildRenditionLadder, generateMasterPlaylistContent } from "./ladder.util.js";
@@ -118,18 +119,11 @@ async function probePrivateSource(inputPath: string, signal: AbortSignal) {
 }
 
 function fitVideoLadder(width: number, height: number): RenditionProfile[] {
-  const portrait = width < height;
   const standard = buildRenditionLadder(width, Math.min(width, height), "private");
-  return standard.map((profile) => {
-    const boxWidth = portrait ? profile.height : profile.width;
-    const boxHeight = portrait ? profile.width : profile.height;
-    const scale = Math.min(1, boxWidth / width, boxHeight / height);
-    return {
-      ...profile,
-      width: Math.max(2, Math.floor((width * scale) / 2) * 2),
-      height: Math.max(2, Math.floor((height * scale) / 2) * 2),
-    };
-  });
+  return standard.map((profile) => ({
+    ...profile,
+    ...fitPrivateRenditionDimensions(width, height, profile),
+  }));
 }
 
 function hlsOutputArgs(outputDir: string, variant: string): string[] {

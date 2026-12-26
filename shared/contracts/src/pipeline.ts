@@ -27,6 +27,47 @@ export const RenditionProfileSchema = z.object({
 });
 export type RenditionProfile = z.infer<typeof RenditionProfileSchema>;
 
+type StandardRendition = Omit<RenditionProfile, "playlistKey">;
+
+export const STANDARD_VIDEO_RENDITIONS: readonly StandardRendition[] = [
+  {
+    name: "1080p",
+    width: 1920,
+    height: 1080,
+    videoBitrateKbps: 4500,
+    audioBitrateKbps: 192,
+  },
+  {
+    name: "720p",
+    width: 1280,
+    height: 720,
+    videoBitrateKbps: 2200,
+    audioBitrateKbps: 128,
+  },
+  {
+    name: "360p",
+    width: 640,
+    height: 360,
+    videoBitrateKbps: 800,
+    audioBitrateKbps: 96,
+  },
+];
+
+export function fitPrivateRenditionDimensions(
+  width: number,
+  height: number,
+  profile: Pick<StandardRendition, "width" | "height">,
+): { width: number; height: number } {
+  const portrait = width < height;
+  const boxWidth = portrait ? profile.height : profile.width;
+  const boxHeight = portrait ? profile.width : profile.height;
+  const scale = Math.min(1, boxWidth / width, boxHeight / height);
+  return {
+    width: Math.max(2, Math.floor((width * scale) / 2) * 2),
+    height: Math.max(2, Math.floor((height * scale) / 2) * 2),
+  };
+}
+
 const PlaybackManifestMetadataSchema = z.object({
   mediaId: z.string().uuid(),
   title: z.string(),

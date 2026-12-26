@@ -1,4 +1,5 @@
 import "reflect-metadata";
+import { randomUUID } from "node:crypto";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import {
   type DatabaseHandle,
@@ -478,7 +479,63 @@ describe("Playback Sessions & Telemetry Integration Tests", () => {
       expect(body.mediaId).toBe(sampleMediaId);
       expect(body.masterPlaylistUrl).toContain(`hls/${sampleMediaId}/master.m3u8`);
       expect(body.thumbnailUrl).toContain(`thumbnails/${sampleMediaId}/poster.jpg`);
-      expect(body.renditions.length).toBeGreaterThanOrEqual(1);
+      expect(body.renditions).toEqual([
+        {
+          name: "720p",
+          width: 1280,
+          height: 720,
+          videoBitrateKbps: 2200,
+          audioBitrateKbps: 128,
+          playlistKey: `hls/${sampleMediaId}/720p.m3u8`,
+        },
+      ]);
+    });
+
+    it("returns encoded portrait dimensions for a private upload published at 360p", async () => {
+      const processingRunId = randomUUID();
+      const [portrait] = await dbHandle.db
+        .insert(mediaTable)
+        .values({
+          type: "VIDEO",
+          title: "Published portrait",
+          slug: "published-portrait-manifest",
+          status: "READY",
+          processingStatus: "READY",
+          moderationStatus: "APPROVED",
+          publicationStatus: "PUBLISHED",
+          processingRunId,
+          metadata: { version: 1, width: 96, height: 160, tags: {} },
+        })
+        .returning();
+      const prefix = `published/${portrait.id}/v1/${processingRunId}`;
+      await dbHandle.db.insert(mediaAssetsTable).values(
+        ["master", "360p"].map((name) => ({
+          mediaId: portrait.id,
+          processingRunId,
+          kind: "HLS_PLAYLIST" as const,
+          objectKey: `${prefix}/${name}.m3u8`,
+          sizeBytes: 300n,
+          mimeType: "application/vnd.apple.mpegurl",
+          storageScope: "PUBLIC" as const,
+        })),
+      );
+
+      const response = await app.inject({
+        method: "GET",
+        url: `/v1/playback/${portrait.id}/manifest`,
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json().renditions).toEqual([
+        {
+          name: "360p",
+          width: 96,
+          height: 160,
+          videoBitrateKbps: 800,
+          audioBitrateKbps: 96,
+          playlistKey: `${prefix}/360p.m3u8`,
+        },
+      ]);
     });
 
     it("returns an audio manifest with no video renditions or thumbnail", async () => {
