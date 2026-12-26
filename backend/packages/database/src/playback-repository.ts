@@ -1,5 +1,5 @@
 import type { ContinueItem } from "@streamflow/contracts";
-import { and, desc, eq, gt } from "drizzle-orm";
+import { and, desc, eq, gt, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import type postgres from "postgres";
 import { publicMediaPredicate } from "./media-visibility.js";
@@ -18,6 +18,12 @@ export async function startPlaybackSession<
   mediaId: string,
 ): Promise<{ sessionId: string; positionMs: number }> {
   return await db.transaction(async (tx) => {
+    // Lock the pair before allocating a sequence, even if it has no progress row yet.
+    await tx.execute(sql`
+      SELECT pg_advisory_xact_lock(
+        hashtextextended('playback:' || ${userId}::uuid::text || ':' || ${mediaId}::uuid::text, 0)
+      )
+    `);
     const [session] = await tx
       .insert(playbackSessionsTable)
       .values({
@@ -81,6 +87,15 @@ export async function updatePlaybackProgressMonotonic(
   positionMs: number;
 }> {
   return sqlClient.begin(async (sql) => {
+    // Take the same lock as session start before the newer-session check and upsert.
+    await sql`
+      SELECT pg_advisory_xact_lock(
+        hashtextextended('playback:' || user_id::text || ':' || media_id::text, 0)
+      )
+      FROM playback_sessions
+      WHERE id = ${sessionId}::uuid AND user_id = ${userId}::uuid
+    `;
+
     // 1. Check session
     const sessions = await sql`
       SELECT
@@ -141,7 +156,8 @@ export async function updatePlaybackProgressMonotonic(
       };
     }
 
-    // 4. Upsert playback_progress with active-session and monotonic conditions
+    // The newest session can also reclaim a progress row left behind by an older session.
+    // Sequences are only comparable within a session.
     const upsertRes = await sql`
       INSERT INTO playback_progress (user_id, media_id, position_ms, last_sequence, active_session_id, updated_at)
       VALUES (${userId}::uuid, ${mediaId}::uuid, ${positionMs}, ${sequence}, ${sessionId}::uuid, now())
@@ -150,8 +166,8 @@ export async function updatePlaybackProgressMonotonic(
           last_sequence = EXCLUDED.last_sequence,
           active_session_id = EXCLUDED.active_session_id,
           updated_at = now()
-      WHERE (playback_progress.active_session_id IS NULL OR playback_progress.active_session_id = EXCLUDED.active_session_id)
-        AND playback_progress.last_sequence < EXCLUDED.last_sequence
+      WHERE playback_progress.active_session_id IS DISTINCT FROM EXCLUDED.active_session_id
+        OR playback_progress.last_sequence < EXCLUDED.last_sequence
       RETURNING position_ms, last_sequence;
     `;
 
