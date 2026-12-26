@@ -46,3 +46,6 @@ Thumbs.db
 .claude/
 .mcp.json
 .superpowers/
+
+# Local Swarm task snapshots and workflow state
+.swarm/

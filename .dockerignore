@@ -27,3 +27,5 @@ scripts
 **/.codex
 **/.env
 **/.env.*
+
+.swarm
