@@ -56,6 +56,12 @@ jobs:
           docker compose --env-file /dev/null -f infra/compose/compose.stage-b.yaml -f infra/compose/compose.stage-b.load.yaml config --quiet
           node --test scripts/perf/run-staging-load.test.mjs infra/monitoring/monitoring.test.mjs
 
+      - name: Validate Prometheus alert rules
+        run: |
+          docker run --rm --entrypoint promtool \
+            -v "$PWD/infra/monitoring:/monitoring:ro" -w /monitoring \
+            prom/prometheus:v2.55.1 test rules alerts.test.yml
+
       - name: Validate local backup and WAL tooling
         run: |
           backup_pg_bindir="$(pg_config --bindir)"

@@ -1,5 +1,5 @@
 # Opt-in local backups. Initialize the protected destination before enabling.
-# This overlay changes only staging PostgreSQL; its existing data volume stays.
+# PostgreSQL keeps its existing data volume. Monitoring reads sanitized host reports.
 services:
   postgres:
     command:
@@ -19,3 +19,45 @@ services:
         bind:
           create_host_path: false
       - ../postgres:/opt/streamflow-backup:ro
+
+  prometheus:
+    configs:
+      - source: backup-scrape
+        target: /etc/prometheus/backup/exporter.scrape.yml
+    volumes:
+      - ../monitoring/backup-alerts.yml:/etc/prometheus/backup/backup.rules.yml:ro
+    networks: [default, backup-monitoring]
+    depends_on:
+      backup-exporter:
+        condition: service_started
+
+  backup-exporter:
+    image: node:22-alpine@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a
+    command: ["node", "/backup-exporter.mjs"]
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - ../monitoring/backup-exporter.mjs:/backup-exporter.mjs:ro
+      - type: bind
+        source: ${STREAMFLOW_LOCAL_BACKUP_DIR:?Initialize local backups first}/metrics
+        target: /metrics
+        read_only: true
+        bind:
+          create_host_path: false
+    networks: [backup-monitoring]
+    restart: unless-stopped
+
+configs:
+  backup-scrape:
+    content: |
+      scrape_configs:
+        - job_name: streamflow-backup
+          metrics_path: /metrics
+          static_configs:
+            - targets: ["backup-exporter:9100"]
+
+networks:
+  backup-monitoring:
+    internal: true

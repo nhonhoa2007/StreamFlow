@@ -1,0 +1,119 @@
+rule_files:
+  - alerts.yml
+  - backup-alerts.yml
+
+evaluation_interval: 1m
+
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'up{job="streamflow-api",instance="api-1:3000"}'
+        values: '1 0 0 1'
+      - series: 'up{job="streamflow-api",instance="api-2:3000"}'
+        values: '1+0x3'
+      - series: 'up{job="streamflow-api",instance="host.docker.internal:3000"}'
+        values: '0+0x3'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: StreamFlowAPIReplicaDown
+      - eval_time: 2m
+        alertname: StreamFlowAPIReplicaDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: streamflow-api
+              instance: "api-1:3000"
+            exp_annotations:
+              summary: "StreamFlow API replica api-1:3000 is down"
+              description: "Prometheus could not scrape this API replica for one minute."
+      - eval_time: 3m
+        alertname: StreamFlowAPIReplicaDown
+
+  - interval: 1m
+    input_series:
+      - series: 'streamflow_backup_status_generated_at_seconds{job="streamflow-backup",scope="local",instance="backup-exporter:9100"}'
+        values: '0+60x22'
+      - series: 'streamflow_backup_status_healthy{job="streamflow-backup",scope="local",backup_job="database",instance="backup-exporter:9100"}'
+        values: '1+0x22'
+      - series: 'streamflow_backup_status_healthy{job="streamflow-backup",scope="local",backup_job="objects",instance="backup-exporter:9100"}'
+        values: '1+0x22'
+      - series: 'streamflow_backup_status_healthy{job="streamflow-backup",scope="local",backup_job="wal",instance="backup-exporter:9100"}'
+        values: '1+0x22'
+      - series: 'streamflow_backup_offsite_expected{job="streamflow-backup",instance="backup-exporter:9100"}'
+        values: '0+0x22'
+    alert_rule_test:
+      - eval_time: 22m
+        alertname: BackupStatusMissing
+      - eval_time: 22m
+        alertname: BackupStatusStaleReport
+      - eval_time: 22m
+        alertname: BackupOrWalUnhealthy
+
+  - interval: 1m
+    input_series:
+      - series: 'streamflow_backup_status_generated_at_seconds{job="streamflow-backup",scope="local",instance="backup-exporter:9100"}'
+        values: '0+0x22'
+      - series: 'streamflow_backup_status_healthy{job="streamflow-backup",scope="local",backup_job="database",instance="backup-exporter:9100"}'
+        values: '1+0x22'
+      - series: 'streamflow_backup_status_healthy{job="streamflow-backup",scope="local",backup_job="objects",instance="backup-exporter:9100"}'
+        values: '1+0x22'
+      - series: 'streamflow_backup_status_healthy{job="streamflow-backup",scope="local",backup_job="wal",instance="backup-exporter:9100"}'
+        values: '0+0x22'
+      - series: 'streamflow_backup_status_generated_at_seconds{job="streamflow-backup",scope="offsite",instance="backup-exporter:9100"}'
+        values: '0+60x22'
+      - series: 'streamflow_backup_status_healthy{job="streamflow-backup",scope="offsite",backup_job="maintain",instance="backup-exporter:9100"}'
+        values: '1+0x22'
+      - series: 'streamflow_backup_offsite_expected{job="streamflow-backup",instance="backup-exporter:9100"}'
+        values: '1+0x22'
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: BackupStatusMissing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: streamflow-backup
+              scope: offsite
+              backup_job: backup
+            exp_annotations:
+              summary: "StreamFlow backup status is missing for offsite"
+              description: "Check the backup status refresh timer and the Prometheus backup scrape target."
+      - eval_time: 21m
+        alertname: BackupStatusStaleReport
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: streamflow-backup
+              instance: "backup-exporter:9100"
+              scope: local
+            exp_annotations:
+              summary: "StreamFlow backup status report for local is stale"
+              description: "Backup status metrics have not been refreshed for more than 15 minutes."
+      - eval_time: 5m
+        alertname: BackupOrWalUnhealthy
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: streamflow-backup
+              instance: "backup-exporter:9100"
+              scope: local
+              backup_job: wal
+            exp_annotations:
+              summary: "StreamFlow backup or WAL job wal (local) is unhealthy"
+              description: "Inspect the sanitized backup status report for stale, missing, future, or failed markers."
+
+  - interval: 1m
+    input_series: []
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: BackupStatusMissing
+        exp_alerts:
+          - exp_labels: { severity: critical, job: streamflow-backup, scope: local }
+            exp_annotations: &local_missing_annotations
+              summary: "StreamFlow backup status is missing for local"
+              description: "Check the backup status refresh timer and the Prometheus backup scrape target."
+          - exp_labels: { severity: critical, job: streamflow-backup, scope: local, backup_job: database }
+            exp_annotations: *local_missing_annotations
+          - exp_labels: { severity: critical, job: streamflow-backup, scope: local, backup_job: objects }
+            exp_annotations: *local_missing_annotations
+          - exp_labels: { severity: critical, job: streamflow-backup, scope: local, backup_job: wal }
+            exp_annotations: *local_missing_annotations

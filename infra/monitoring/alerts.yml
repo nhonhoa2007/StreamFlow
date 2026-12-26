@@ -1,6 +1,15 @@
 groups:
   - name: streamflow-service-alerts
     rules:
+      - alert: StreamFlowAPIReplicaDown
+        expr: up{job="streamflow-api",instance=~"api-[12]:3000"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "StreamFlow API replica {{ $labels.instance }} is down"
+          description: "Prometheus could not scrape this API replica for one minute."
+
       - alert: HighErrorRate
         expr: sum(rate(http_requests_total{status=~"5.."}[5m])) / sum(rate(http_requests_total[5m])) > 0.01
         for: 2m
@@ -45,32 +54,3 @@ groups:
         annotations:
           summary: "StreamFlow metrics collector {{ $labels.collector }} is failing"
           description: "Check the API connection to PostgreSQL and the deployed schema."
-
-  - name: streamflow-backup-alerts
-    rules:
-      - alert: BackupStatusMissing
-        expr: absent(streamflow_backup_status_healthy{scope="local",job="database"}) or absent(streamflow_backup_status_healthy{scope="local",job="wal"})
-        for: 15m
-        labels:
-          severity: critical
-        annotations:
-          summary: "StreamFlow backup or WAL status metrics are missing"
-          description: "No local database backup or WAL health metric has been reported for 15 minutes."
-
-      - alert: BackupStatusStaleReport
-        expr: (time() - streamflow_backup_status_generated_at_seconds) > 900
-        for: 5m
-        labels:
-          severity: warning
-        annotations:
-          summary: "StreamFlow backup status report for {{ $labels.scope }} is stale"
-          description: "Backup status metrics have not been refreshed for more than 15 minutes."
-
-      - alert: BackupOrWalUnhealthy
-        expr: streamflow_backup_status_healthy == 0
-        for: 5m
-        labels:
-          severity: critical
-        annotations:
-          summary: "StreamFlow backup or WAL job {{ $labels.job }} ({{ $labels.scope }}) is unhealthy"
-          description: "Inspect the sanitized backup status report for stale, missing, future, or failed markers."

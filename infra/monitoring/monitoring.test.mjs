@@ -1,8 +1,11 @@
 import assert from "node:assert";
 import { spawnSync } from "node:child_process";
+import { once } from "node:events";
 import fs from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { createBackupMetricsServer } from "./backup-exporter.mjs";
 import { checkBackupStatus, formatBackupMetrics } from "./backup-status.mjs";
 
 test("monitoring infrastructure contains Prometheus scrape config, alerts, and Grafana dashboard", () => {
@@ -26,10 +29,8 @@ test("monitoring infrastructure contains Prometheus scrape config, alerts, and G
   assert.match(alertsContent, /alert:\s*PostgresConnectionSaturation/);
   assert.match(alertsContent, /alert:\s*QueueLagHigh/);
   assert.match(alertsContent, /alert:\s*StreamFlowMetricsCollectionFailed/);
-  assert.match(alertsContent, /name:\s*streamflow-backup-alerts/);
-  assert.match(alertsContent, /alert:\s*BackupStatusMissing/);
-  assert.match(alertsContent, /alert:\s*BackupStatusStaleReport/);
-  assert.match(alertsContent, /alert:\s*BackupOrWalUnhealthy/);
+  assert.match(alertsContent, /alert:\s*StreamFlowAPIReplicaDown/);
+  assert.doesNotMatch(alertsContent, /streamflow-backup-alerts/);
 
   // 3. Grafana Dashboard JSON
   const dashContent = fs.readFileSync(dashPath, "utf-8");
@@ -206,13 +207,19 @@ test("formatBackupMetrics and --prometheus CLI expose sanitized health and age g
   const healthyMetrics = formatBackupMetrics("local", healthyResults, fixedSeconds);
   assert.match(
     healthyMetrics,
-    /streamflow_backup_status_healthy\{scope="local",job="database"\} 1/,
+    /streamflow_backup_status_healthy\{scope="local",backup_job="database"\} 1/,
   );
-  assert.match(healthyMetrics, /streamflow_backup_status_healthy\{scope="local",job="objects"\} 1/);
-  assert.match(healthyMetrics, /streamflow_backup_status_healthy\{scope="local",job="wal"\} 1/);
   assert.match(
     healthyMetrics,
-    /streamflow_backup_last_success_age_seconds\{scope="local",job="database"\} 60/,
+    /streamflow_backup_status_healthy\{scope="local",backup_job="objects"\} 1/,
+  );
+  assert.match(
+    healthyMetrics,
+    /streamflow_backup_status_healthy\{scope="local",backup_job="wal"\} 1/,
+  );
+  assert.match(
+    healthyMetrics,
+    /streamflow_backup_last_success_age_seconds\{scope="local",backup_job="database"\} 60/,
   );
   assert.match(
     healthyMetrics,
@@ -229,24 +236,27 @@ test("formatBackupMetrics and --prometheus CLI expose sanitized health and age g
   const degradedMetrics = formatBackupMetrics("local", degradedResults, fixedSeconds);
   assert.match(
     degradedMetrics,
-    /streamflow_backup_status_healthy\{scope="local",job="database"\} 0/,
+    /streamflow_backup_status_healthy\{scope="local",backup_job="database"\} 0/,
   );
   assert.match(
     degradedMetrics,
-    /streamflow_backup_status_healthy\{scope="local",job="objects"\} 0/,
-  );
-  assert.match(degradedMetrics, /streamflow_backup_status_healthy\{scope="local",job="wal"\} 0/);
-  assert.doesNotMatch(
-    degradedMetrics,
-    /streamflow_backup_last_success_age_seconds\{scope="local",job="database"\}/,
-  );
-  assert.doesNotMatch(
-    degradedMetrics,
-    /streamflow_backup_last_success_age_seconds\{scope="local",job="wal"\}/,
+    /streamflow_backup_status_healthy\{scope="local",backup_job="objects"\} 0/,
   );
   assert.match(
     degradedMetrics,
-    /streamflow_backup_last_success_age_seconds\{scope="local",job="objects"\} 7200/,
+    /streamflow_backup_status_healthy\{scope="local",backup_job="wal"\} 0/,
+  );
+  assert.doesNotMatch(
+    degradedMetrics,
+    /streamflow_backup_last_success_age_seconds\{scope="local",backup_job="database"\}/,
+  );
+  assert.doesNotMatch(
+    degradedMetrics,
+    /streamflow_backup_last_success_age_seconds\{scope="local",backup_job="wal"\}/,
+  );
+  assert.match(
+    degradedMetrics,
+    /streamflow_backup_last_success_age_seconds\{scope="local",backup_job="objects"\} 7200/,
   );
 
   // Recovery returns job to 1
@@ -259,7 +269,7 @@ test("formatBackupMetrics and --prometheus CLI expose sanitized health and age g
   );
   assert.match(
     recoveredMetrics,
-    /streamflow_backup_status_healthy\{scope="local",job="database"\} 1/,
+    /streamflow_backup_status_healthy\{scope="local",backup_job="database"\} 1/,
   );
 
   // CLI --prometheus omits raw fields and exits 0 healthy / 1 unhealthy
@@ -277,7 +287,7 @@ test("formatBackupMetrics and --prometheus CLI expose sanitized health and age g
   assert.equal(cliHealthy.status, 0, cliHealthy.stderr);
   assert.match(
     cliHealthy.stdout,
-    /streamflow_backup_status_healthy\{scope="local",job="database"\} 1/,
+    /streamflow_backup_status_healthy\{scope="local",backup_job="database"\} 1/,
   );
   assert.doesNotMatch(cliHealthy.stdout + cliHealthy.stderr, /secret-sys-id/);
 
@@ -289,6 +299,75 @@ test("formatBackupMetrics and --prometheus CLI expose sanitized health and age g
   assert.equal(cliUnhealthy.status, 1);
   assert.match(
     cliUnhealthy.stdout,
-    /streamflow_backup_status_healthy\{scope="local",job="database"\} 0/,
+    /streamflow_backup_status_healthy\{scope="local",backup_job="database"\} 0/,
   );
+});
+
+test("backup scrape serves only sanitized samples, including optional offsite status", async (t) => {
+  const directory = fs.mkdtempSync(path.join(tmpdir(), "streamflow-backup-metrics-"));
+  const server = createBackupMetricsServer(directory).listen(0, "127.0.0.1");
+  t.after(() => {
+    server.close();
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+  await once(server, "listening");
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const scrape = async () => {
+    const response = await fetch(`${base}/metrics`);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("content-type"), /^text\/plain; version=0.0.4/);
+    return response.text();
+  };
+  assert.doesNotMatch(await scrape(), /scope=/);
+  assert.equal((await fetch(`${base}/local.prom`)).status, 404);
+
+  const seconds = Math.floor(now / 1000);
+  const local = formatBackupMetrics(
+    "local",
+    checkBackupStatus("local", localStatus(), now),
+    seconds,
+  );
+  const offsite = formatBackupMetrics(
+    "offsite",
+    checkBackupStatus("offsite", offsiteStatus(), now),
+    seconds,
+  );
+  const offsitePath = path.join(directory, "offsite.prom");
+  fs.writeFileSync(
+    path.join(directory, "local.prom"),
+    `${local}arbitrary_metric{secret="raw"} 1\n`,
+  );
+  fs.writeFileSync(offsitePath, offsite);
+
+  const localOnly = await scrape();
+  assert.match(localOnly, /streamflow_backup_status_healthy\{scope="local",backup_job="wal"\} 1/);
+  assert.doesNotMatch(localOnly, /scope="offsite"|offsite_expected 1|arbitrary_metric|secret/);
+
+  fs.writeFileSync(path.join(directory, "offsite.enabled"), "", { mode: 0o600 });
+  const both = await scrape();
+  assert.match(both, /streamflow_backup_offsite_expected 1/);
+  assert.match(both, /streamflow_backup_status_healthy\{scope="offsite",backup_job="backup"\} 1/);
+  fs.unlinkSync(offsitePath);
+  const missing = await scrape();
+  assert.match(missing, /streamflow_backup_offsite_expected 1/);
+  assert.doesNotMatch(missing, /scope="offsite"/);
+});
+
+test("failed host collection preserves the last sanitized report and its age", (t) => {
+  const state = fs.mkdtempSync(path.join(tmpdir(), "streamflow-backup-refresh-"));
+  t.after(() => fs.rmSync(state, { recursive: true, force: true }));
+  const directory = path.join(state, "backups/automated/metrics");
+  fs.mkdirSync(directory, { recursive: true });
+  const previous = path.join(directory, "local.prom");
+  const metrics = formatBackupMetrics("local", checkBackupStatus("local", localStatus(), now));
+  fs.writeFileSync(previous, metrics);
+  // The producer fails before Docker because staging.env is missing.
+  const result = spawnSync(process.execPath, ["infra/monitoring/backup-status.mjs", "--refresh"], {
+    encoding: "utf8",
+    env: { STREAMFLOW_STAGING_STATE_DIR: state },
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Could not refresh local backup status/);
+  assert.equal(fs.readFileSync(previous, "utf8"), metrics);
+  assert.deepEqual(fs.readdirSync(directory), ["local.prom"]);
 });

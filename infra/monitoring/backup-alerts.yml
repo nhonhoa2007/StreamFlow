@@ -1,0 +1,41 @@
+groups:
+  - name: streamflow-backup-alerts
+    rules:
+      - alert: BackupStatusMissing
+        expr: |
+          absent(streamflow_backup_status_generated_at_seconds{job="streamflow-backup",scope="local"})
+          or absent(streamflow_backup_status_healthy{job="streamflow-backup",scope="local",backup_job="database"})
+          or absent(streamflow_backup_status_healthy{job="streamflow-backup",scope="local",backup_job="objects"})
+          or absent(streamflow_backup_status_healthy{job="streamflow-backup",scope="local",backup_job="wal"})
+          or (
+            (
+              absent(streamflow_backup_status_generated_at_seconds{job="streamflow-backup",scope="offsite"})
+              or absent(streamflow_backup_status_healthy{job="streamflow-backup",scope="offsite",backup_job="backup"})
+              or absent(streamflow_backup_status_healthy{job="streamflow-backup",scope="offsite",backup_job="maintain"})
+            )
+            and on () (streamflow_backup_offsite_expected{job="streamflow-backup"} == 1)
+          )
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: "StreamFlow backup status is missing for {{ $labels.scope }}"
+          description: "Check the backup status refresh timer and the Prometheus backup scrape target."
+
+      - alert: BackupStatusStaleReport
+        expr: (time() - streamflow_backup_status_generated_at_seconds{job="streamflow-backup"}) > 900
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "StreamFlow backup status report for {{ $labels.scope }} is stale"
+          description: "Backup status metrics have not been refreshed for more than 15 minutes."
+
+      - alert: BackupOrWalUnhealthy
+        expr: streamflow_backup_status_healthy{job="streamflow-backup"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "StreamFlow backup or WAL job {{ $labels.backup_job }} ({{ $labels.scope }}) is unhealthy"
+          description: "Inspect the sanitized backup status report for stale, missing, future, or failed markers."

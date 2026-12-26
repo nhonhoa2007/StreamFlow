@@ -4,6 +4,10 @@ global:
 
 rule_files:
   - /etc/prometheus/alerts.yml
+  - /etc/prometheus/backup/*.rules.yml
+
+scrape_config_files:
+  - /etc/prometheus/backup/*.scrape.yml
 
 scrape_configs:
   - job_name: streamflow-api

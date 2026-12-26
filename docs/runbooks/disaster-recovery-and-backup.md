@@ -42,6 +42,8 @@ node scripts/local-backup.mjs install-timers
 node scripts/local-backup.mjs status
 ```
 
+After the overlay is enabled, [configure the backup status refresh timer](#25-check-backup-and-wal-status).
+
 `init` creates a protected destination and enables overlay selection in
 `local-staging.sh`; it does not restart a service itself. Applying the overlay
 requires the PostgreSQL-only `up` above, rather than `restart`, because the
@@ -205,12 +207,71 @@ separate machine.
 
 ### 2.5 Check backup and WAL status
 
-Staging Prometheus scrapes the two APIs through `prometheus.stage-b.yml`.
-Their PostgreSQL collector measures client sessions and connection limits.
-Neither the scheduled jobs nor `pg_stat_archiver` have time series there.
-A green `metrics_collection_success` leaves backup health unknown. Automated
-alerts would require a decision on exposing these aggregates to Prometheus
-and on notification delivery. Neither is configured.
+Staging Prometheus scrapes both API replicas. With the local backup overlay it
+also scrapes a private backup exporter. The exporter reads a dedicated directory
+of sanitized metrics through a read-only mount. The host refresh command checks
+job markers and queries PostgreSQL through the backup CLI. It publishes numeric
+health, age and generation time using atomic file replacement. Retaining the
+last report on collection failure lets Prometheus detect a stale report.
+
+After enabling the backup overlay, run the following as the staging account
+from the repository root. The metrics directory is readable by the exporter
+and its parent backup directory remains private. Use the existing state
+directory if staging was provisioned with a custom path.
+
+```bash
+state_dir=${STREAMFLOW_STAGING_STATE_DIR:-$HOME/.local/share/streamflow-staging}
+export STREAMFLOW_STAGING_STATE_DIR="$state_dir"
+metrics_dir="$state_dir/backups/automated/metrics"
+install -d -m 0755 "$metrics_dir"
+bash scripts/local-staging.sh compose up -d --wait prometheus
+
+unit_dir="$HOME/.config/systemd/user"
+mkdir -p "$unit_dir"
+cat >"$unit_dir/streamflow-backup-status.service" <<EOF
+[Unit]
+Description=Refresh StreamFlow staging backup metrics
+
+[Service]
+Type=oneshot
+UMask=0077
+Environment="STREAMFLOW_STAGING_STATE_DIR=$state_dir"
+ExecStart="$(command -v node)" "$PWD/infra/monitoring/backup-status.mjs" --refresh
+TimeoutStartSec=2min
+EOF
+cat >"$unit_dir/streamflow-backup-status.timer" <<'EOF'
+[Unit]
+Description=Refresh StreamFlow staging backup metrics every five minutes
+
+[Timer]
+OnCalendar=*:0/5
+AccuracySec=15s
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+systemctl --user daemon-reload
+systemctl --user enable --now streamflow-backup-status.timer
+systemctl --user start streamflow-backup-status.service
+```
+
+When encrypted R2 backups are configured, enable their metrics with
+`touch "$metrics_dir/offsite.enabled"` and start the refresh service again.
+Remove that marker when retiring the R2 backup configuration. To verify the
+default staging metrics endpoint and refresh schedule:
+
+```bash
+systemctl --user list-timers streamflow-backup-status.timer --all
+journalctl --user -u streamflow-backup-status.service --since today
+curl -fsSG http://127.0.0.1:19091/api/v1/query \
+  --data-urlencode 'query=streamflow_backup_status_healthy{job="streamflow-backup"}'
+```
+
+Expect health gauges for local `database`, `objects` and `wal`, plus `backup`
+and `maintain` when R2 monitoring is enabled. Look for sustained missing,
+stale or unhealthy status in Prometheus Alerts. Notification delivery depends
+on separately configured alert routing.
 
 On the configured host, check each enabled scope separately. The existing
 `status` commands access protected state and the local command queries

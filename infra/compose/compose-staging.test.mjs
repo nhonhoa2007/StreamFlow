@@ -203,7 +203,40 @@ test("local backup overlay preserves database volume and isolates the archive de
   assert.ok(database.command.includes("archive_mode=on"));
   assert.ok(database.command.includes("archive_timeout=300s"));
   assert.deepEqual(database.ports, undefined);
-  for (const name of Object.keys(config.services).filter((n) => n !== "postgres")) {
+  for (const name of Object.keys(config.services).filter(
+    (n) => n !== "postgres" && n !== "prometheus",
+  )) {
     assert.deepEqual(backup.services[name], config.services[name], name);
   }
+});
+
+test("backup overlay adds a private sanitized scrape path to staging Prometheus", () => {
+  const protectedRoot = "/tmp/streamflow-local-backup-test";
+  const backup = render("streamflow-staging", { STREAMFLOW_LOCAL_BACKUP_DIR: protectedRoot }, true);
+  const exporter = backup.services["backup-exporter"];
+  const prometheus = backup.services.prometheus;
+  assert.equal(config.services["backup-exporter"], undefined);
+  assert.equal(config.services.prometheus.configs, undefined);
+  assert.deepEqual(Object.keys(exporter.networks), ["backup-monitoring"]);
+  assert.equal(backup.networks["backup-monitoring"].internal, true);
+  assert.deepEqual(Object.keys(prometheus.networks).sort(), ["backup-monitoring", "default"]);
+  assert.equal(prometheus.depends_on["backup-exporter"].condition, "service_started");
+  assert.equal(exporter.ports, undefined);
+  assert.equal(exporter.environment, undefined);
+  assert.equal(exporter.read_only, true);
+  assert.equal(exporter.volumes.length, 2);
+  const metrics = exporter.volumes.find(({ target }) => target === "/metrics");
+  assert.equal(metrics.source, `${protectedRoot}/metrics`);
+  assert.equal(metrics.read_only, true);
+  assert.equal(metrics.bind.create_host_path, false);
+  const script = exporter.volumes.find(({ target }) => target === "/backup-exporter.mjs");
+  assert.ok(script.source.endsWith("/infra/monitoring/backup-exporter.mjs"));
+  assert.equal(script.read_only, true);
+  assert.equal(prometheus.configs[0].target, "/etc/prometheus/backup/exporter.scrape.yml");
+  assert.match(backup.configs["backup-scrape"].content, /targets:\s*\["backup-exporter:9100"\]/);
+  assert.ok(
+    prometheus.volumes.some(
+      ({ target, read_only }) => target === "/etc/prometheus/backup/backup.rules.yml" && read_only,
+    ),
+  );
 });
