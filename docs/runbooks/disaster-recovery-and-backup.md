@@ -3,7 +3,7 @@
 - **Target Systems:** PostgreSQL Primary Cluster, MinIO/S3 Media Storage, Redis State
 - **Target Objectives:** RPO < 1 Hour | RTO < 30 Minutes
 - **Author:** StreamFlow SRE & Data Reliability Team
-- **Status:** Local staging backups, WAL archiving and encrypted Cloudflare R2 copies configured and verified on 2026-12-04. The off-site recovery kit still needs an operator-managed copy to independent secure storage before host-loss recovery is demonstrated. The 2026-12-03 same-host full-service sample recorded a 21-minute snapshot-age proxy and a 118.536-second RTO, not a verified deployment RPO. See [Experiment 027](../experiments/027-full-service-recovery-rpo-rto.md), [Experiment 028](../experiments/028-automatic-local-backups-and-wal.md) and [Experiment 029](../experiments/029-r2-offsite-backups.md).
+- **Status:** Staging cut over to the encrypted Cloudflare R2 v2 repository on 2026-12-27 and verified an exact-snapshot restore using a separate recovery kit on the staging host. Replacement-host recovery remains unverified. The 2026-12-03 same-host full-service sample recorded a 21-minute snapshot-age proxy and a 118.536-second RTO. See [Experiment 027](../experiments/027-full-service-recovery-rpo-rto.md), [Experiment 028](../experiments/028-automatic-local-backups-and-wal.md) and [Experiment 029](../experiments/029-r2-offsite-backups.md).
 
 ---
 
@@ -145,11 +145,22 @@ PostgreSQL configuration change/recreation, or recovery has been completed.
 ### 2.4 Encrypted Cloudflare R2 redundancy
 
 The host wrapper copies only completed database sets, archived WAL and completed
-snapshots of both buckets into the dedicated Restic repository prefix
-`streamflow-backups/staging/restic-v1`. Restic encrypts and deduplicates the
-repository before upload. A dedicated Node/Restic image is built from pinned
-base images. The Dockerfile-specific ignore file admits only the runner and its
-source selector to that build context.
+snapshots of both buckets into the active Restic repository prefix
+`streamflow-backups/staging/restic-v2` in Cloudflare R2. Restic encrypts and
+deduplicates backups before upload. A dedicated Node/Restic image is built from
+pinned base images. The Dockerfile-specific ignore file admits only the runner
+and its source selector to that build context.
+
+The cutover preserved all 311 snapshots under the legacy
+`streamflow-backups/staging/restic-v1` prefix in the same R2 destination. The
+original Restic password is unavailable, so their encrypted contents cannot
+currently be opened. Leave the legacy prefix untouched.
+
+For fresh provisioning only, set
+`OFFSITE_BACKUP_PREFIX=streamflow-backups/staging/restic-v2` in the private
+environment file passed with `--env-file` to `node scripts/offsite-backup.mjs prepare`.
+The CLI defaults to v1 when the override is absent. For recovery, install the
+existing v2 kit using [Playbook B](#32-playbook-b-total-hardware-failure-restore-from-r2-snapshot).
 
 The persistent user timers run uploads at minutes **05, 20, 35 and 50** of each
 UTC hour, five minutes after the nearest quarter-hour boundary. Repository
@@ -174,12 +185,16 @@ These schedules do not guarantee a 15-minute RPO: the host, Docker, R2 and local
 source backups must all remain available, and the database and bucket snapshots
 are captured sequentially rather than atomically.
 
-The initial encrypted upload and an exact-snapshot restore passed on 2026-12-04.
-See [Experiment 029](../experiments/029-r2-offsite-backups.md) for the observed
-counts and integrity checks. The 2026-12-05 lock, startup-order and retry fix,
-including the successful real backup/maintenance chain, is recorded in
-[Experiment 030](../experiments/030-backup-scheduling-recovery.md). Routine
-operator checks:
+On 2026-12-27, an exact restore of a fresh v2 snapshot succeeded using the
+separate recovery kit on the staging host. All 7,055 restored files matched. PostgreSQL physical
+recovery replayed archived WAL and matched a logical restore across 33 public
+tables. All 115 objects reloaded into isolated MinIO matched on read-back.
+
+[Experiment 029](../experiments/029-r2-offsite-backups.md) records the initial
+v1 upload and restore on 2026-12-04.
+[Experiment 030](../experiments/030-backup-scheduling-recovery.md) records the
+lock, startup-order and retry fix on 2026-12-05. For routine operation, confirm
+that the status reports the active v2 prefix and check the timers and repository.
 
 ```bash
 node scripts/offsite-backup.mjs status
@@ -194,16 +209,12 @@ To make a protected, explicit restore into a new empty directory:
 node scripts/offsite-backup.mjs restore --snapshot <full-snapshot-ID> --target /absolute/empty/private/path
 ```
 
-The generated `~/.local/share/streamflow-staging/offsite/RECOVERY.md` explains
-the recovery kit. Before treating R2 as host-loss protection, copy
-`repository.json`, `r2.env` and `restic-password` to an independent secure
-location. The password and R2 credential are not in the encrypted repository;
-losing the password makes every snapshot unrecoverable. Keep the recovery kit
-out of Git. A host-loss restore also needs the repository checkout, Docker and a
-locally built image from the pinned Dockerfile; update the copied
-`repository.json` image ID to that build's local image ID before running the
-restore command. The current host has not yet demonstrated recovery from a
-separate machine.
+Keep a separate v2 recovery kit in secure storage accessible if the staging
+host is lost. The kit contains `repository.json`, `r2.env` and `restic-password`.
+Keep it out of Git and retain the generated
+`~/.local/share/streamflow-staging/offsite/RECOVERY.md` instructions with it. The
+kit holds the R2 credential and the Restic password. Losing every copy of the
+password makes the repository unrecoverable.
 
 ### 2.5 Check backup and WAL status
 
@@ -379,17 +390,18 @@ below is an example. **Skip step 1 for drills and host-loss restores.**
 ---
 
 ### 3.2 Playbook B: Total Hardware Failure (Restore from R2 Snapshot)
-Use case: the original host is unavailable and recovery must run on a replacement
-host. This workflow has not yet been tested from another machine; do not treat
-the same-host R2 restore as a completed host-loss drill.
+Use this procedure when the original host is unavailable. The 2026-12-27 drill
+ran on the staging host. Recovery on an independent replacement host remains
+unverified.
 
 1. Provision a private replacement host with Docker, Node.js 22 or newer, and
    this repository checkout. Obtain `repository.json`, `r2.env`, and
-   `restic-password` from the independent recovery kit. Install them with mode
-   `0600` under `~/.local/share/streamflow-staging/offsite`, create its `runtime`
-   directory with mode `0700`, build the image from the pinned Dockerfile using
-   the `default` Docker context and update `repository.json` with that image's
-   local ID. For example:
+   `restic-password` from the separate v2 recovery kit. Install them with mode
+   `0600` under `~/.local/share/streamflow-staging/offsite`. Use mode `0700` for
+   the `offsite` directory and its `runtime` subdirectory. Confirm that both
+   configuration files refer to `streamflow-backups/staging/restic-v2`. Build
+   the image from the pinned Dockerfile using the `default` Docker context and
+   set `imageId` in `repository.json` to that image's local ID.
    ```bash
    docker --context default build --pull -f infra/docker/offsite-backup.Dockerfile -t streamflow-offsite-backup:local .
    docker --context default image inspect streamflow-offsite-backup:local --format '{{.Id}}'
@@ -415,9 +427,7 @@ the same-host R2 restore as a completed host-loss drill.
    API readiness, web access, public object delivery and private access before
    resuming traffic.
 5. Record the recovered write point, full-service RPO/RTO, bucket checksums and
-   any differences from the source host. Until this procedure has been run on a
-   replacement host with the independent recovery kit, host-loss recovery
-   remains unverified.
+   any differences from the source host.
 
 ---
 
