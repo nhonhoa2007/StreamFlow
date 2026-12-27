@@ -233,6 +233,127 @@ describe("Auth Endpoints & Token Lifecycle Integration Tests", () => {
       expect(subsequentRes.statusCode).toBe(401);
     });
 
+    it("revokes replacement sessions when concurrent refresh requests replay the same token", async () => {
+      const registration = await app.inject({
+        method: "POST",
+        url: "/v1/auth/register",
+        payload: { email: "concurrent-replay@example.test", password: "StrongPassword123" },
+      });
+      expect(registration.statusCode).toBe(201);
+      const userId = registration.json().user.id;
+      const cookie1 = extractCookie(registration);
+
+      const [resA, resB] = await Promise.all([
+        app.inject({ method: "POST", url: "/v1/auth/refresh", headers: { cookie: cookie1 } }),
+        app.inject({ method: "POST", url: "/v1/auth/refresh", headers: { cookie: cookie1 } }),
+      ]);
+
+      expect([resA.statusCode, resB.statusCode].sort()).toEqual([200, 401]);
+      const winner = resA.statusCode === 200 ? resA : resB;
+      const replacementCookie = extractCookie(winner);
+
+      const activeRows = await dbHandle.client`
+        SELECT id FROM refresh_sessions WHERE user_id = ${userId}::uuid AND revoked_at IS NULL
+      `;
+      expect(activeRows).toHaveLength(0);
+
+      const followUp = await app.inject({
+        method: "POST",
+        url: "/v1/auth/refresh",
+        headers: { cookie: replacementCookie },
+      });
+      expect(followUp.statusCode).toBe(401);
+    });
+
+    it("serializes sibling session rotation against concurrent reuse revocation", async () => {
+      const email = "interleaved-reuse@example.test";
+      const password = "StrongPassword123";
+      const regRes = await app.inject({
+        method: "POST",
+        url: "/v1/auth/register",
+        payload: { email, password },
+      });
+      expect(regRes.statusCode).toBe(201);
+      const userId = regRes.json().user.id;
+      const cookieA = extractCookie(regRes);
+
+      const loginRes = await app.inject({
+        method: "POST",
+        url: "/v1/auth/login",
+        payload: { email, password },
+      });
+      expect(loginRes.statusCode).toBe(200);
+      const cookieB = extractCookie(loginRes);
+
+      // Rotate cookieA once so presenting cookieA again triggers reuse revocation.
+      const rotatedA = await app.inject({
+        method: "POST",
+        url: "/v1/auth/refresh",
+        headers: { cookie: cookieA },
+      });
+      expect(rotatedA.statusCode).toBe(200);
+
+      let markPaused!: () => void;
+      const pausedBeforeInsert = new Promise<void>((resolve) => {
+        markPaused = resolve;
+      });
+      let releaseInsert!: () => void;
+      const allowInsert = new Promise<void>((resolve) => {
+        releaseInsert = resolve;
+      });
+
+      const originalCreate = database.createRefreshSession;
+      const createSpy = vi
+        .spyOn(database, "createRefreshSession")
+        .mockImplementationOnce(async (...args) => {
+          markPaused();
+          await allowInsert;
+          return originalCreate(...args);
+        });
+
+      let rotationPromise: ReturnType<typeof app.inject>;
+      let replayPromise: ReturnType<typeof app.inject>;
+      try {
+        rotationPromise = app.inject({
+          method: "POST",
+          url: "/v1/auth/refresh",
+          headers: { cookie: cookieB },
+        });
+        await pausedBeforeInsert;
+
+        // Trigger reuse detection while sibling rotation holds the per-user lock before insert.
+        replayPromise = app.inject({
+          method: "POST",
+          url: "/v1/auth/refresh",
+          headers: { cookie: cookieA },
+        });
+
+        // Give the replay request a brief moment to reach the per-user lock before releasing.
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        releaseInsert();
+
+        const [rotationRes, replayRes] = await Promise.all([rotationPromise, replayPromise]);
+        expect(rotationRes.statusCode).toBe(200);
+        expect(replayRes.statusCode).toBe(401);
+
+        const replacementCookieB = extractCookie(rotationRes);
+        const activeRows = await dbHandle.client`
+          SELECT id FROM refresh_sessions WHERE user_id = ${userId}::uuid AND revoked_at IS NULL
+        `;
+        expect(activeRows).toHaveLength(0);
+
+        const subsequentB = await app.inject({
+          method: "POST",
+          url: "/v1/auth/refresh",
+          headers: { cookie: replacementCookieB },
+        });
+        expect(subsequentB.statusCode).toBe(401);
+      } finally {
+        releaseInsert();
+        createSpy.mockRestore();
+      }
+    });
+
     it("POST /v1/auth/logout revokes session and clears cookie", async () => {
       const loginRes = await app.inject({
         method: "POST",

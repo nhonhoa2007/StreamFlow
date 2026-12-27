@@ -12,6 +12,8 @@ import {
   findSessionByTokenHash,
   findUserByEmail,
   findUserById,
+  getPostgresErrorCode,
+  lockUserAuthSessions,
   revokeAllSessionsForUser,
   revokeSession,
 } from "@streamflow/database";
@@ -83,7 +85,7 @@ export class AuthService {
       try {
         user = await createUser(tx, { email: data.email, passwordHash, role: "USER" });
       } catch (err: unknown) {
-        if ((err as { code?: string })?.code === "23505") {
+        if (getPostgresErrorCode(err) === "23505") {
           throw new ConflictException("Email already registered");
         }
         throw err;
@@ -103,7 +105,10 @@ export class AuthService {
       throw new UnauthorizedException("Invalid email or password");
     }
 
-    return this.issueSession(this.databaseHandle.db, user);
+    return this.databaseHandle.db.transaction(async (tx) => {
+      await lockUserAuthSessions(tx, user.id);
+      return this.issueSession(tx, user);
+    });
   }
 
   async refresh(rawRefreshToken?: string): Promise<AuthSessionResult> {
@@ -113,6 +118,14 @@ export class AuthService {
 
     const tokenHash = hashToken(rawRefreshToken);
     const result = await this.databaseHandle.db.transaction(async (tx) => {
+      const initialSession = await findSessionByTokenHash(tx, tokenHash);
+      if (!initialSession || initialSession.expiresAt.getTime() < Date.now()) {
+        throw new UnauthorizedException("Invalid or expired refresh token");
+      }
+
+      await lockUserAuthSessions(tx, initialSession.userId);
+
+      // Re-read under the per-user lock so concurrent rotations/revocations are visible.
       const session = await findSessionByTokenHash(tx, tokenHash);
       if (!session || session.expiresAt.getTime() < Date.now()) {
         throw new UnauthorizedException("Invalid or expired refresh token");
@@ -138,10 +151,15 @@ export class AuthService {
   async logout(rawRefreshToken?: string): Promise<void> {
     if (rawRefreshToken) {
       const tokenHash = hashToken(rawRefreshToken);
-      const session = await findSessionByTokenHash(this.databaseHandle.db, tokenHash);
-      if (session && session.revokedAt === null) {
-        await revokeSession(this.databaseHandle.db, session.id);
-      }
+      await this.databaseHandle.db.transaction(async (tx) => {
+        const initialSession = await findSessionByTokenHash(tx, tokenHash);
+        if (!initialSession) return;
+        await lockUserAuthSessions(tx, initialSession.userId);
+        const session = await findSessionByTokenHash(tx, tokenHash);
+        if (session && session.revokedAt === null) {
+          await revokeSession(tx, session.id);
+        }
+      });
     }
   }
 

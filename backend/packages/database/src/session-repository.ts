@@ -1,10 +1,21 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import type { PostgresJsDatabase } from "drizzle-orm/postgres-js";
 import {
   type RefreshSessionInsert,
   type RefreshSessionSelect,
   refreshSessionsTable,
 } from "./schema.js";
+
+export async function lockUserAuthSessions(
+  db: PostgresJsDatabase<Record<string, unknown>>,
+  userId: string,
+): Promise<void> {
+  await db.execute(sql`
+    SELECT pg_advisory_xact_lock(
+      hashtextextended('auth-session:' || ${userId}::uuid::text, 0)
+    )
+  `);
+}
 
 export async function createRefreshSession(
   db: PostgresJsDatabase<Record<string, unknown>>,
