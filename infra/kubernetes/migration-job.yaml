@@ -18,12 +18,26 @@ spec:
         runAsNonRoot: true
         runAsUser: 1001
         runAsGroup: 1001
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: migrate
-          image: streamflow-api:latest
+          image: streamflow-api:0.1.0
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
           command: ["node", "backend/packages/database/dist/src/migrate.js"]
           envFrom:
             - configMapRef:
                 name: streamflow-config
             - secretRef:
                 name: streamflow-secret
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"

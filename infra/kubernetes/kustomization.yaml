@@ -9,6 +9,8 @@ resources:
   - migration-job.yaml
   - api-service.yaml
   - api-deployment.yaml
+  - web-service.yaml
+  - web-deployment.yaml
   - workers-deployment.yaml
   - ingress.yaml
   - hpa.yaml

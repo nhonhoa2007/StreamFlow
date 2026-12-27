@@ -52,3 +52,31 @@ spec:
                 name: streamflow-api-service
                 port:
                   number: 80
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: streamflow-web-ingress
+  namespace: streamflow
+  labels:
+    app.kubernetes.io/name: streamflow-web-ingress
+    app.kubernetes.io/part-of: streamflow-platform
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "60"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - web.streamflow.internal
+      secretName: streamflow-web-tls-secret
+  rules:
+    - host: web.streamflow.internal
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: streamflow-web-service
+                port:
+                  number: 80

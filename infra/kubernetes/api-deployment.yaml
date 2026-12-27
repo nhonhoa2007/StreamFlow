@@ -43,7 +43,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: api
-          image: streamflow-api:latest
+          image: streamflow-api:0.1.0
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false

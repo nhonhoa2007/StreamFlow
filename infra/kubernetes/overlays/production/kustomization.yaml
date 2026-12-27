@@ -1,0 +1,23 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: streamflow
+
+resources:
+  - ../../
+
+# Pin immutable image digests in release automation (never use :latest).
+# Example:
+#   digest: sha256:0123456789abcdef...
+images:
+  - name: streamflow-api
+    newName: ghcr.io/nhonhoa2007/streamflow-api
+    newTag: "0.1.0"
+  - name: streamflow-web
+    newName: ghcr.io/nhonhoa2007/streamflow-web
+    newTag: "0.1.0"
+
+patches:
+  - path: configmap-patch.yaml
+  - path: ingress-patch.yaml
+  - path: workers-patch.yaml
