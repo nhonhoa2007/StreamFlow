@@ -6,6 +6,7 @@ import {
   CreatorAnalyticsResponseSchema,
   SubmissionDetailSchema,
 } from "@streamflow/contracts";
+import { formatWatchTime } from "../src/components/creator-analytics";
 import { expectAccountState, openSignIn, signOutFromHeader } from "./ui-helpers";
 
 const video = "StreamFlow Demo Video";
@@ -58,12 +59,22 @@ async function expectCreatorStats(page: Page, mediaIds: string[]) {
     await expect(contentStats.getByRole("table")).toHaveCount(0);
     return report;
   }
-  await expect(contentStats.getByRole("columnheader", { name: "7 UTC days" })).toBeVisible();
-  await expect(contentStats.getByRole("columnheader", { name: "30 UTC days" })).toBeVisible();
-  await expect(contentStats.locator("time")).toHaveAttribute(
-    "datetime",
-    report.collectionStartedAt,
-  );
+  await expect(contentStats.getByRole("columnheader")).toHaveText([
+    "Title",
+    "Starts 7 UTC days",
+    "Starts 30 UTC days",
+    "Watch time 7d",
+    "Watch time 30d",
+  ]);
+  await expect(contentStats.locator("time")).toHaveCount(2);
+  await expect(
+    contentStats.getByText("Signed-in playback session starts").locator("time"),
+  ).toHaveAttribute("datetime", report.collectionStartedAt);
+  await expect(
+    contentStats
+      .getByText("Watch time counts time the player was actually playing")
+      .locator("time"),
+  ).toHaveAttribute("datetime", report.watchTimeCollectionStartedAt);
   await expect(contentStats.getByRole("row")).toHaveCount(report.items.length + 1);
   for (const item of report.items) {
     const row = contentStats.getByRole("row").filter({
@@ -72,15 +83,22 @@ async function expectCreatorStats(page: Page, mediaIds: string[]) {
     await expect(row.getByRole("cell")).toHaveText([
       String(item.playbackStarts7d),
       String(item.playbackStarts30d),
+      formatWatchTime(item.watchTimeMs7d),
+      formatWatchTime(item.watchTimeMs30d),
     ]);
   }
-  for (const [days, complete] of [
-    [7, report.completeSevenDayWindow],
-    [30, report.completeThirtyDayWindow],
+  for (const [window, complete] of [
+    ["7-day", report.completeSevenDayWindow],
+    ["30-day", report.completeThirtyDayWindow],
+    ["7-day watch-time", report.completeSevenDayWatchTimeWindow],
+    ["30-day watch-time", report.completeThirtyDayWatchTimeWindow],
   ] as const) {
-    await expect(
-      contentStats.getByText(`The ${days}-day window is still building`, { exact: false }),
-    ).toHaveCount(complete ? 0 : 1);
+    const partialWindow = contentStats.getByText(`The ${window} window is still building`);
+    if (complete) {
+      await expect(partialWindow).toHaveCount(0);
+    } else {
+      await expect(partialWindow).toBeVisible();
+    }
   }
   return report;
 }
