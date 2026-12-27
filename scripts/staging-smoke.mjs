@@ -102,8 +102,15 @@ export function firstHlsReference(playlist) {
 export async function waitForPublishedCatalog(expect, mediaId, wait = delay) {
   // Publication queues a separate catalog cache invalidation task.
   const signal = AbortSignal.timeout(10_000);
+  let sawValidPage = false;
   while (!signal.aborted) {
-    const { data } = await expect("Public catalog", "/v1/media?limit=50", { signal });
+    let data;
+    try {
+      ({ data } = await expect("Public catalog", "/v1/media?limit=50", { signal }));
+    } catch (error) {
+      if (signal.aborted && sawValidPage) break;
+      throw error;
+    }
     requireSmoke(
       Array.isArray(data?.items) &&
         data.items.every((item) => typeof item?.id === "string" && item.id.length > 0) &&
@@ -111,6 +118,7 @@ export async function waitForPublishedCatalog(expect, mediaId, wait = delay) {
         (data.nextCursor === null || typeof data.nextCursor === "string"),
       "Public catalog returned a malformed page",
     );
+    sawValidPage = true;
     if (data.items.some((item) => item.id === mediaId)) return;
 
     try {
@@ -135,7 +143,7 @@ export async function runStagingSmoke(options) {
     httpSamples: [],
     limitations: [
       "API confirmation is synthetic; real browser playing events require the companion browser smoke.",
-      "Creator analytics counts playback session starts, not watch time.",
+      "This API smoke checks creator playback session starts; browser watch time is verified separately.",
       "No real-user recommendation comparison or mature seven-day retention window is claimed.",
     ],
   };

@@ -132,6 +132,40 @@ test("catalog stops missing-fixture retries at the shared ten-second deadline", 
   assert.equal(expectCatalog.mock.callCount(), 10);
 });
 
+test("catalog reports missing fixture when the deadline expires mid-retry after a valid page", async (context) => {
+  const controller = new AbortController();
+  context.mock.method(AbortSignal, "timeout", () => controller.signal);
+  let calls = 0;
+  const expectCatalog = context.mock.fn(async () => {
+    calls++;
+    if (calls === 1) return catalogPage([previousCatalogItem]);
+    controller.abort();
+    throw new Error("Public catalog could not be reached");
+  });
+  await assert.rejects(
+    waitForPublishedCatalog(expectCatalog, publishedFixture.id, async () => {}),
+    /Catalog is empty or missing the published fixture/,
+  );
+  assert.equal(expectCatalog.mock.callCount(), 2);
+});
+
+test("catalog preserves reachability errors if the deadline expires on the first request", async (context) => {
+  const controller = new AbortController();
+  context.mock.method(AbortSignal, "timeout", () => controller.signal);
+  const error = new Error("Public catalog could not be reached");
+  const expectCatalog = context.mock.fn(async () => {
+    controller.abort();
+    throw error;
+  });
+  await assert.rejects(
+    waitForPublishedCatalog(expectCatalog, publishedFixture.id, async () => {
+      assert.fail("A failed first request should not wait");
+    }),
+    (failure) => failure === error,
+  );
+  assert.equal(expectCatalog.mock.callCount(), 1);
+});
+
 test("catalog fails immediately on malformed pages even when an item matches", async (context) => {
   for (const page of [
     {},
