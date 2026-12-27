@@ -284,9 +284,30 @@ services:
     volumes:
       - ../monitoring/prometheus.stage-b.yml:/etc/prometheus/stage-b.yml:ro
       - ../monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - ../monitoring/alertmanager.staging.yml:/etc/prometheus/alertmanagers/staging.yml:ro
       - prometheus:/prometheus
+    depends_on:
+      alertmanager:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9090/-/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    restart: unless-stopped
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.1
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml", "--storage.path=/alertmanager", "--cluster.listen-address=", "--web.external-url=http://127.0.0.1:${STREAMFLOW_STAGING_ALERTS_PORT:-19093}"]
+    mem_limit: 64m
+    cpus: 0.1
+    ports:
+      - "127.0.0.1:${STREAMFLOW_STAGING_ALERTS_PORT:-19093}:9093"
+    volumes:
+      - ../monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager:/alertmanager
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9093/-/ready"]
       interval: 10s
       timeout: 3s
       retries: 6
@@ -298,3 +319,4 @@ volumes:
   kafka:
   minio:
   prometheus:
+  alertmanager:

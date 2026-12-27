@@ -39,6 +39,7 @@ function render(project = "streamflow-staging", overrides = {}, backup = false) 
           STREAMFLOW_STAGING_HTTPS_PORT: "",
           STREAMFLOW_STAGING_MEDIA_PORT: "",
           STREAMFLOW_STAGING_METRICS_PORT: "",
+          STREAMFLOW_STAGING_ALERTS_PORT: "",
           STREAMFLOW_STAGING_ORIGIN: "",
           STREAMFLOW_STAGING_MEDIA_ORIGIN: "",
           ...overrides,
@@ -62,6 +63,7 @@ test("staging publishes only the loopback TLS gateway, media origin and monitori
       target,
     ]),
     [
+      ["alertmanager", "127.0.0.1", "19093", 9093],
       ["nginx", "127.0.0.1", "18443", 443],
       ["nginx", "127.0.0.1", "19443", 9443],
       ["prometheus", "127.0.0.1", "19091", 9090],
@@ -81,6 +83,7 @@ test("an isolated restore project can override loopback TLS ports and matching o
     STREAMFLOW_STAGING_HTTPS_PORT: "18444",
     STREAMFLOW_STAGING_MEDIA_PORT: "19444",
     STREAMFLOW_STAGING_METRICS_PORT: "19092",
+    STREAMFLOW_STAGING_ALERTS_PORT: "19094",
     STREAMFLOW_STAGING_ORIGIN: "https://127.0.0.1:18444",
     STREAMFLOW_STAGING_MEDIA_ORIGIN: "https://127.0.0.1:19444",
   });
@@ -89,10 +92,14 @@ test("an isolated restore project can override loopback TLS ports and matching o
       (service.ports ?? []).map(({ host_ip, published }) => [host_ip, published]),
     ),
     [
+      ["127.0.0.1", "19094"],
       ["127.0.0.1", "18444"],
       ["127.0.0.1", "19444"],
       ["127.0.0.1", "19092"],
     ],
+  );
+  assert.ok(
+    restored.services.alertmanager.command.includes("--web.external-url=http://127.0.0.1:19094"),
   );
   for (const name of ["api-1", "api-2"]) {
     const env = restored.services[name].environment;
@@ -237,6 +244,53 @@ test("backup overlay adds a private sanitized scrape path to staging Prometheus"
   assert.ok(
     prometheus.volumes.some(
       ({ target, read_only }) => target === "/etc/prometheus/backup/backup.rules.yml" && read_only,
+    ),
+  );
+});
+
+test("standalone staging routes Prometheus alerts to a persistent local inbox", () => {
+  const prometheus = config.services.prometheus;
+  const inbox = config.services.alertmanager;
+  assert.equal(prometheus.depends_on.alertmanager.condition, "service_healthy");
+  const discovery = prometheus.volumes.find(
+    ({ target }) => target === "/etc/prometheus/alertmanagers/staging.yml",
+  );
+  assert.ok(discovery.source.endsWith("/infra/monitoring/alertmanager.staging.yml"));
+  assert.equal(discovery.read_only, true);
+  const receiver = inbox.volumes.find(
+    ({ target }) => target === "/etc/alertmanager/alertmanager.yml",
+  );
+  assert.ok(receiver.source.endsWith("/infra/monitoring/alertmanager.yml"));
+  assert.equal(receiver.read_only, true);
+  assert.equal(
+    inbox.volumes.find(({ target }) => target === "/alertmanager").source,
+    "alertmanager",
+  );
+  assert.ok(inbox.command.includes("--cluster.listen-address="));
+  assert.ok(inbox.healthcheck.test.includes("http://127.0.0.1:9093/-/ready"));
+  assert.equal(inbox.restart, "unless-stopped");
+  assert.equal(inbox.depends_on, undefined);
+  for (const filename of ["compose.stage-b.yaml", "compose.stage-b.load.yaml"]) {
+    assert.doesNotMatch(fs.readFileSync(`infra/compose/${filename}`, "utf8"), /alertmanager/i);
+  }
+});
+
+test("backup overlay preserves staging alert delivery alongside its optional rules", () => {
+  const backup = render(
+    "streamflow-staging",
+    {
+      STREAMFLOW_LOCAL_BACKUP_DIR: "/tmp/streamflow-local-backup-test",
+    },
+    true,
+  );
+  assert.deepEqual(backup.services.alertmanager, config.services.alertmanager);
+  assert.equal(backup.services.prometheus.depends_on.alertmanager.condition, "service_healthy");
+  assert.deepEqual(
+    backup.services.prometheus.volumes.find(
+      ({ target }) => target === "/etc/prometheus/alertmanagers/staging.yml",
+    ),
+    config.services.prometheus.volumes.find(
+      ({ target }) => target === "/etc/prometheus/alertmanagers/staging.yml",
     ),
   );
 });

@@ -2,6 +2,13 @@ global:
   scrape_interval: 15s
   evaluation_interval: 15s
 
+# Standalone staging mounts the target file; Stage B has no matching files.
+alerting:
+  alertmanagers:
+    - file_sd_configs:
+        - files: ["/etc/prometheus/alertmanagers/*.yml"]
+          refresh_interval: 15s
+
 rule_files:
   - /etc/prometheus/alerts.yml
   - /etc/prometheus/backup/*.rules.yml

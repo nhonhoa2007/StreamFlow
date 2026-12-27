@@ -18,6 +18,7 @@ binary rollback and return to the original application release.
 | Web and API gateway | `https://127.0.0.1:18443` |
 | Public HLS and signed uploads | `https://127.0.0.1:19443` |
 | Prometheus | `http://127.0.0.1:19091` |
+| Alertmanager operator inbox | `http://127.0.0.1:19093` |
 
 Only these loopback ports are published. PostgreSQL, authenticated Redis, Kafka
 and raw MinIO remain internal. Production API settings preserve Secure,
@@ -63,7 +64,7 @@ system trust.
 ## Initial installation and migration order
 
 ```bash
-bash scripts/local-staging.sh compose up -d --wait postgres redis minio kafka prometheus
+bash scripts/local-staging.sh compose up -d --wait postgres redis minio kafka alertmanager prometheus
 ```
 
 Before migration, save a PostgreSQL dump and both buckets to the protected
@@ -149,3 +150,36 @@ in the recovery kit. Store that kit independently and test recovery from another
 host before claiming host-loss protection. See [the DR runbook](disaster-recovery-and-backup.md#24-encrypted-cloudflare-r2-redundancy)
 and [Experiment 029](../experiments/029-r2-offsite-backups.md). Copies remain
 sequential rather than an atomic application/object recovery point.
+
+
+## Local alert inbox
+
+Standalone staging sends firing Prometheus rules to the Alertmanager inbox at
+`http://127.0.0.1:19093`. Open the Alerts page to inspect grouped alerts and use
+Silences for planned maintenance. The receiver has no email, webhook or other
+outbound notification integration; an operator must check this local inbox.
+Alertmanager clustering is disabled. Its project-scoped volume preserves
+silences and notification state across ordinary service recreation. Prometheus
+resends active alerts after an Alertmanager restart.
+
+Apply monitoring configuration changes without changing application containers:
+
+```bash
+bash scripts/local-staging.sh compose up -d --no-deps --wait alertmanager
+bash scripts/local-staging.sh compose up -d --no-deps --force-recreate --wait prometheus
+curl --fail --silent http://127.0.0.1:19093/-/ready
+curl --fail --silent http://127.0.0.1:19091/api/v1/alertmanagers
+curl --fail --silent http://127.0.0.1:19093/api/v2/alerts
+```
+
+Prometheus must list `http://alertmanager:9093/api/v2/alerts` in
+`activeAlertmanagers`; the Alertmanager API lists active, received alerts.
+The UI and API are bound to loopback with no authentication and must remain
+local. For an isolated restore project, set `STREAMFLOW_STAGING_ALERTS_PORT`
+alongside the other port overrides to avoid a conflict; the default is 19093.
+
+The shared Prometheus configuration uses an optional file-discovery glob.
+Only standalone staging mounts its `alertmanager:9093` target file, so Stage B
+and its load overlay gain no Alertmanager dependency or alert destination.
+The local backup overlay preserves this route and continues loading its
+optional backup scrape and alert rules.

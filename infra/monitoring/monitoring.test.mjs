@@ -52,6 +52,37 @@ test("monitoring infrastructure contains Prometheus scrape config, alerts, and G
   }
 });
 
+test("shared Prometheus enables optional staging-only Alertmanager file discovery", () => {
+  const prometheus = fs.readFileSync("infra/monitoring/prometheus.stage-b.yml", "utf8");
+  assert.match(
+    prometheus,
+    /alerting:\s+alertmanagers:\s+- file_sd_configs:\s+- files: \["\/etc\/prometheus\/alertmanagers\/\*\.yml"\]/,
+  );
+  assert.doesNotMatch(prometheus, /alertmanager:9093/);
+  assert.match(prometheus, /\/etc\/prometheus\/backup\/\*\.rules\.yml/);
+  assert.match(prometheus, /\/etc\/prometheus\/backup\/\*\.scrape\.yml/);
+  const targets = fs.readFileSync("infra/monitoring/alertmanager.staging.yml", "utf8");
+  assert.match(targets, /^- targets: \["alertmanager:9093"\]$/m);
+  assert.doesNotMatch(targets, /https?:|host\.docker\.internal|stage-b-load/);
+});
+
+test("Alertmanager receiver keeps alerts local without any outbound notification integration", () => {
+  const content = fs.readFileSync("infra/monitoring/alertmanager.yml", "utf8");
+  const activeLines = content
+    .split("\n")
+    .filter((line) => line.trim() && !line.trim().startsWith("#"));
+  assert.match(content, /route:\s+receiver: local-inbox/);
+  assert.match(content, /group_wait: 5s/);
+  assert.match(content, /group_interval: 30s/);
+  assert.match(content, /repeat_interval: 4h/);
+  // Requiring the receiver section to contain only its name prevents adding an
+  // outbound integration, including future integration types, unnoticed.
+  assert.deepEqual(activeLines.slice(activeLines.indexOf("receivers:") + 1), [
+    "  - name: local-inbox",
+  ]);
+  assert.doesNotMatch(content, /https?:|smtp|webhook|slack|pagerduty|opsgenie|email_configs/i);
+});
+
 const now = Date.parse("2026-12-05T12:00:00Z");
 const hour = 3_600_000;
 const ago = (ms) => new Date(now - ms).toISOString();

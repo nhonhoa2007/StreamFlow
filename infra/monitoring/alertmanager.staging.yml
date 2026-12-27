@@ -1,0 +1,2 @@
+# Prometheus file discovery, mounted only by standalone local staging.
+- targets: ["alertmanager:9093"]
