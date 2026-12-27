@@ -79,6 +79,19 @@ jobs:
       - name: Validate encrypted off-site backup tooling
         run: node --test scripts/backup-runtime.test.mjs scripts/offsite-backup.test.mjs scripts/offsite-backup-core.test.mjs infra/backups/offsite-runner.test.mjs
 
+      - name: Validate repository, staging smoke, and infrastructure contracts
+        run: >
+          node --test
+          scripts/staging-smoke.test.mjs
+          scripts/acceptance.test.mjs
+          scripts/check-layout.test.mjs
+          scripts/media-moderation-smoke.test.mjs
+          scripts/subagents.test.mjs
+          infra/compose/compose-stage-b.test.mjs
+          infra/docker/dockerfile.test.mjs
+          infra/kubernetes/k8s.test.mjs
+          docs/security/security.test.mjs
+
       - name: Verify real gateway client admission
         env:
           RUN_NGINX_RATE_LIMIT_TESTS: "1"
