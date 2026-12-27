@@ -4,9 +4,9 @@ export const TranscodeStatusSchema = z.enum(["QUEUED", "PROCESSING", "COMPLETED"
 export type TranscodeStatus = z.infer<typeof TranscodeStatusSchema>;
 
 export const TranscodeJobDetailSchema = z.object({
-  id: z.string().uuid(),
-  mediaId: z.string().uuid(),
-  sourceAssetId: z.string().uuid(),
+  id: z.guid(),
+  mediaId: z.guid(),
+  sourceAssetId: z.guid(),
   profileVersion: z.number().int().positive(),
   status: TranscodeStatusSchema,
   progressPercent: z.number().int().min(0).max(100),
@@ -69,7 +69,7 @@ export function fitPrivateRenditionDimensions(
 }
 
 const PlaybackManifestMetadataSchema = z.object({
-  mediaId: z.string().uuid(),
+  mediaId: z.guid(),
   title: z.string(),
   thumbnailUrl: z.string().url().optional(),
   subtitleUrl: z.string().url().optional(),

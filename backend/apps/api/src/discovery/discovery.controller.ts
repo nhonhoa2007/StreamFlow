@@ -24,7 +24,7 @@ import * as api from "../swagger/schemas.js";
 import { DiscoveryService } from "./discovery.service.js";
 
 const EmptyQuerySchema = z.object({}).strict();
-const SessionIdSchema = z.string().uuid();
+const SessionIdSchema = z.guid();
 
 @Controller("v1/discovery")
 @ApiTags("Discovery")

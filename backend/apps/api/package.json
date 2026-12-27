@@ -30,13 +30,12 @@
     "@streamflow/logger": "workspace:*",
     "@streamflow/storage": "workspace:*",
     "bullmq": "^6.5.3",
-    "drizzle-orm": "^0.39.3",
-    "fastify": "^5.2.1",
+    "drizzle-orm": "^0.45.4",
+    "fastify": "^5.12.10",
     "jsonwebtoken": "^9.0.2",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
-    "zod": "^3.25.76",
-    "zod-to-json-schema": "3.24.6"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/jsonwebtoken": "^9.0.9",

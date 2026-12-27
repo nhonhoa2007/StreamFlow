@@ -7,8 +7,8 @@ export const CreatorNotificationKindSchema = z.enum([
 ]);
 
 export const CreatorNotificationSchema = z.object({
-  id: z.string().uuid(),
-  mediaId: z.string().uuid().nullable(),
+  id: z.guid(),
+  mediaId: z.guid().nullable(),
   mediaVersion: z.number().int().positive(),
   kind: CreatorNotificationKindSchema,
   mediaTitle: z.string().min(1),

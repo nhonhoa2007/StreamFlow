@@ -260,10 +260,10 @@ export type RecommendationRetentionMetricsResponse = z.infer<
 
 export const DiscoveryInteractionSchema = z
   .object({
-    eventId: z.string().uuid(),
+    eventId: z.guid(),
     token: z.string().min(1).max(4096),
     type: z.enum(["impression", "selection"]),
-    mediaId: z.string().uuid().optional(),
+    mediaId: z.guid().optional(),
   })
   .strict()
   .superRefine((value, context) => {
@@ -286,7 +286,7 @@ export type DiscoveryInteraction = z.infer<typeof DiscoveryInteractionSchema>;
 
 /** Sent only from a real playing event and checked against the authenticated session. */
 export const ConfirmDiscoveryPlaybackSchema = z
-  .object({ eventId: z.string().uuid(), token: z.string().min(1).max(4096) })
+  .object({ eventId: z.guid(), token: z.string().min(1).max(4096) })
   .strict();
 export type ConfirmDiscoveryPlayback = z.infer<typeof ConfirmDiscoveryPlaybackSchema>;
 

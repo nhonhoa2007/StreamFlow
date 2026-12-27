@@ -2,8 +2,8 @@ import { z } from "zod";
 import { TranscodeStatusSchema } from "./pipeline.js";
 
 export const TranscodeJobPayloadSchema = z.object({
-  mediaId: z.string().uuid(),
-  sourceAssetId: z.string().uuid(),
+  mediaId: z.guid(),
+  sourceAssetId: z.guid(),
   profileVersion: z.number().int().positive().default(1),
   sourceObjectKey: z.string().min(1),
 });

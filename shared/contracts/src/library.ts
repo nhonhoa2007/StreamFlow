@@ -2,7 +2,7 @@ import { z } from "zod";
 import { MediaItemSchema } from "./media.js";
 
 export const FavoriteItemSchema = z.object({
-  mediaId: z.string().uuid(),
+  mediaId: z.guid(),
   createdAt: z.string(),
   media: MediaItemSchema,
 });
@@ -14,7 +14,7 @@ export const FavoriteListResponseSchema = z.object({
 export type FavoriteListResponse = z.infer<typeof FavoriteListResponseSchema>;
 
 export const ContinueItemSchema = z.object({
-  mediaId: z.string().uuid(),
+  mediaId: z.guid(),
   positionMs: z.number().int().nonnegative(),
   updatedAt: z.string(),
   media: MediaItemSchema,

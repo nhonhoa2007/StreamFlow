@@ -20,7 +20,7 @@ export const MediaMetadataSchema = z.object({
   audioCodec: boundedString(64).optional(),
   sampleRateHz: z.number().int().positive().optional(),
   channels: z.number().int().positive().optional(),
-  tags: z.record(z.string().trim().min(1).max(64)).default({}),
+  tags: z.record(z.string(), z.string().trim().min(1).max(64)).default({}),
 });
 export type MediaMetadata = z.infer<typeof MediaMetadataSchema>;
 

@@ -14,19 +14,19 @@ export const UpdatePlaylistSchema = z.object({
 export type UpdatePlaylist = z.infer<typeof UpdatePlaylistSchema>;
 
 export const AddPlaylistItemSchema = z.object({
-  mediaId: z.string().uuid("Invalid media ID"),
+  mediaId: z.guid("Invalid media ID"),
 });
 export type AddPlaylistItem = z.infer<typeof AddPlaylistItemSchema>;
 
 export const ReorderPlaylistItemsSchema = z.object({
   expectedVersion: z.number().int().positive("expectedVersion must be a positive integer"),
-  itemIds: z.array(z.string().uuid("Invalid item ID")).min(1, "itemIds cannot be empty"),
+  itemIds: z.array(z.guid("Invalid item ID")).min(1, "itemIds cannot be empty"),
 });
 export type ReorderPlaylistItems = z.infer<typeof ReorderPlaylistItemsSchema>;
 
 export const PlaylistItemDetailSchema = z.object({
-  id: z.string().uuid(),
-  mediaId: z.string().uuid(),
+  id: z.guid(),
+  mediaId: z.guid(),
   position: z.number().int().nonnegative(),
   addedAt: z.string(),
   media: MediaItemSchema,
@@ -34,8 +34,8 @@ export const PlaylistItemDetailSchema = z.object({
 export type PlaylistItemDetail = z.infer<typeof PlaylistItemDetailSchema>;
 
 export const PlaylistSummarySchema = z.object({
-  id: z.string().uuid(),
-  ownerId: z.string().uuid(),
+  id: z.guid(),
+  ownerId: z.guid(),
   name: z.string(),
   description: z.string().nullable(),
   version: z.number().int().positive(),
@@ -46,8 +46,8 @@ export const PlaylistSummarySchema = z.object({
 export type PlaylistSummary = z.infer<typeof PlaylistSummarySchema>;
 
 export const PlaylistDetailSchema = z.object({
-  id: z.string().uuid(),
-  ownerId: z.string().uuid(),
+  id: z.guid(),
+  ownerId: z.guid(),
   name: z.string(),
   description: z.string().nullable(),
   version: z.number().int().positive(),

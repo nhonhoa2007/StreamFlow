@@ -10,19 +10,31 @@ import {
   ApiUnauthorizedResponse,
   type SchemaObject,
 } from "@nestjs/swagger";
-import type { ZodTypeAny } from "zod";
-import { zodToJsonSchema } from "zod-to-json-schema";
+import { z } from "zod";
 
-function toSchema(schema: ZodTypeAny): SchemaObject {
-  return zodToJsonSchema(schema, {
-    target: "openApi3",
-    $refStrategy: "none",
-    effectStrategy: "input",
-    dateStrategy: "string",
-    // Zod strip-mode objects accept extra input keys; shared response contracts
-    // also need not enumerate every field returned by the service.
-    removeAdditionalStrategy: "strict",
-  }) as SchemaObject;
+function toSchema(schema: z.ZodType): SchemaObject {
+  const generated = z.toJSONSchema(schema, {
+    target: "openapi-3.0",
+    reused: "inline",
+    io: "input",
+    unrepresentable: "any",
+    override(ctx) {
+      const def = ctx.zodSchema._zod.def;
+      if (def.type === "date") {
+        ctx.jsonSchema.type = "string";
+      }
+      if (def.type === "default" && ctx.jsonSchema.default === undefined) {
+        ctx.jsonSchema.default = def.defaultValue;
+      }
+      if (def.type === "object" && def.catchall === undefined) {
+        // Zod strip-mode objects accept extra input keys; shared response contracts
+        // also need not enumerate every field returned by the service.
+        ctx.jsonSchema.additionalProperties = true;
+      }
+    },
+  });
+  const { $schema: _schema, ...rest } = generated as Record<string, unknown>;
+  return rest as SchemaObject;
 }
 
 /** Documentation only: runtime authentication remains in AuthGuard/RolesGuard. */
@@ -39,9 +51,9 @@ export function ApiAuthenticated(adminOnly = false) {
 export function ApiEndpoint(options: {
   summary: string;
   description?: string;
-  body?: ZodTypeAny;
-  query?: ZodTypeAny;
-  response?: ZodTypeAny;
+  body?: z.ZodType;
+  query?: z.ZodType;
+  response?: z.ZodType;
   status?: number;
 }) {
   const decorators = [

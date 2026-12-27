@@ -37,7 +37,7 @@ function positiveInteger(fallback: number, max = Number.POSITIVE_INFINITY) {
 const commonEnvShape = {
   NODE_ENV: z
     .enum(["development", "production", "test"], {
-      errorMap: () => ({ message: "NODE_ENV must be 'development', 'production', or 'test'" }),
+      error: "NODE_ENV must be 'development', 'production', or 'test'",
     })
     .default("development"),
   PORT: z
@@ -51,7 +51,9 @@ const commonEnvShape = {
     }, z.number().int().min(1).max(65535))
     .default(3000),
   DATABASE_URL: z
-    .string({ required_error: "DATABASE_URL is required" })
+    .string({
+      error: (issue) => (issue.input === undefined ? "DATABASE_URL is required" : undefined),
+    })
     .url({ message: "DATABASE_URL must be a valid connection URL" }),
   REDIS_URL: z.string().url().default("redis://127.0.0.1:6379"),
   CACHE_TTL_SECONDS: z
@@ -107,7 +109,9 @@ const commonEnvShape = {
 };
 
 const jwtSecretSchema = z
-  .string({ required_error: "JWT_SECRET is required" })
+  .string({
+    error: (issue) => (issue.input === undefined ? "JWT_SECRET is required" : undefined),
+  })
   .min(32, { message: "JWT_SECRET must be at least 32 characters long" });
 
 const optionalJwtSecretSchema = z.string().min(32).optional();
@@ -137,7 +141,7 @@ function validateEnvironment(
     env.JWT_SECRET?.startsWith("REPLACE_WITH_")
   ) {
     ctx.addIssue({
-      code: z.ZodIssueCode.custom,
+      code: "custom",
       path: ["JWT_SECRET"],
       message: "JWT_SECRET must be replaced with a random production secret",
     });
@@ -198,7 +202,7 @@ function validateEnvironment(
     const value = env[field];
     if (!value || value.startsWith("REPLACE_WITH_")) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         path: [field],
         message: `${field} is required in production`,
       });
@@ -287,13 +291,10 @@ const EventRelayEnvRawSchema = z
 export type ApiEnv = z.infer<typeof ApiEnvRawSchema>;
 export type ServiceEnv = z.infer<ReturnType<typeof ServiceEnvRawSchema>>;
 
-function parseEnvironment<T extends z.ZodTypeAny>(
-  source: NodeJS.ProcessEnv,
-  schema: T,
-): z.infer<T> {
+function parseEnvironment<T extends z.ZodType>(source: NodeJS.ProcessEnv, schema: T): z.infer<T> {
   const result = schema.safeParse(source);
   if (!result.success) {
-    const issues = result.error.issues.map((issue: z.ZodIssue) => {
+    const issues = result.error.issues.map((issue) => {
       const field = issue.path.join(".");
       return `Configuration error for ${field}: ${issue.message}`;
     });

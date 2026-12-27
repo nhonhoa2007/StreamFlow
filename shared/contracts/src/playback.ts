@@ -1,8 +1,8 @@
 import { z } from "zod";
 
 export const StartPlaybackResponseSchema = z.object({
-  sessionId: z.string().uuid(),
-  mediaId: z.string().uuid(),
+  sessionId: z.guid(),
+  mediaId: z.guid(),
   positionMs: z.number().int().nonnegative(),
 });
 export type StartPlaybackResponse = z.infer<typeof StartPlaybackResponseSchema>;

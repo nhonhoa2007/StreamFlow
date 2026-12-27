@@ -11,9 +11,9 @@ const TOKEN_LIFETIME_SECONDS = 60 * 60;
 
 const TrackingContextSchema = z
   .object({
-    viewId: z.string().uuid(),
+    viewId: z.guid(),
     source: DiscoverySourceSchema,
-    mediaIds: z.array(z.string().uuid()).min(1).max(10),
+    mediaIds: z.array(z.guid()).min(1).max(10),
     experiment: z.enum(["control", "treatment"]).optional(),
     accountKey: z
       .string()

@@ -23,7 +23,7 @@ export const MediaListQuerySchema = z.object({
 export type MediaListQuery = z.infer<typeof MediaListQuerySchema>;
 
 export const MediaItemSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   type: MediaTypeSchema,
   title: z.string().min(1).max(255),
   slug: z.string().min(1).max(255),

@@ -50,7 +50,7 @@ export const CursorPaginationQuerySchema = z
       value.minDurationMs > value.maxDurationMs
     ) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         path: ["minDurationMs"],
         message: "minDurationMs must be less than or equal to maxDurationMs",
       });
@@ -61,7 +61,7 @@ export const CursorPaginationQuerySchema = z
       value.publishedAfter > value.publishedBefore
     ) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         path: ["publishedAfter"],
         message: "publishedAfter must be before publishedBefore",
       });
@@ -77,7 +77,7 @@ export const PaginatedMediaResponseSchema = z.object({
 export type PaginatedMediaResponse = z.infer<typeof PaginatedMediaResponseSchema>;
 
 export const MediaArtistDetailSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   name: z.string(),
   slug: z.string(),
   role: ArtistRoleSchema,
@@ -85,7 +85,7 @@ export const MediaArtistDetailSchema = z.object({
 export type MediaArtistDetail = z.infer<typeof MediaArtistDetailSchema>;
 
 export const MediaAlbumDetailSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   title: z.string(),
   slug: z.string(),
 });
@@ -123,7 +123,7 @@ export const SearchQuerySchema = z
       value.minDurationMs > value.maxDurationMs
     ) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         path: ["minDurationMs"],
         message: "minDurationMs must be less than or equal to maxDurationMs",
       });
@@ -134,7 +134,7 @@ export const SearchQuerySchema = z
       value.publishedAfter > value.publishedBefore
     ) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: "custom",
         path: ["publishedAfter"],
         message: "publishedAfter must be before publishedBefore",
       });
@@ -147,11 +147,11 @@ export const AdminCreateMediaSchema = z.object({
   title: z.string().min(1).max(255),
   slug: z.string().min(1).max(255),
   durationMs: z.number().int().nonnegative().optional(),
-  albumId: z.string().uuid().optional(),
+  albumId: z.guid().optional(),
   artistIds: z
     .array(
       z.object({
-        artistId: z.string().uuid(),
+        artistId: z.guid(),
         role: ArtistRoleSchema.default("MAIN"),
       }),
     )

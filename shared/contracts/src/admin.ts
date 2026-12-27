@@ -13,12 +13,12 @@ const dateValue = z
   .transform((value) => (value instanceof Date ? value.toISOString() : value));
 
 export const AdminMediaRecordSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   type: MediaTypeSchema,
   title: z.string().min(1).max(255),
   slug: z.string().min(1).max(255),
   durationMs: z.number().int().nonnegative().nullable().optional(),
-  albumId: z.string().uuid().nullable().optional(),
+  albumId: z.guid().nullable().optional(),
   status: MediaStatusSchema,
   version: z.number().int().positive(),
   processingStatus: ProcessingStatusSchema.optional(),
@@ -27,7 +27,7 @@ export const AdminMediaRecordSchema = z.object({
   publishedAt: dateValue.nullable().optional(),
   createdAt: dateValue,
   updatedAt: dateValue,
-  artists: z.array(z.object({ artistId: z.string().uuid(), role: ArtistRoleSchema })).optional(),
+  artists: z.array(z.object({ artistId: z.guid(), role: ArtistRoleSchema })).optional(),
 });
 export type AdminMediaRecord = z.infer<typeof AdminMediaRecordSchema>;
 

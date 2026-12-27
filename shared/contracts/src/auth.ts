@@ -27,7 +27,7 @@ export type LoginRequest = z.infer<typeof LoginRequestSchema>;
 export const AuthResponseSchema = z.object({
   accessToken: z.string(),
   user: z.object({
-    id: z.string().uuid(),
+    id: z.guid(),
     email: z.string().email(),
     role: UserRoleSchema,
   }),
@@ -35,7 +35,7 @@ export const AuthResponseSchema = z.object({
 export type AuthResponse = z.infer<typeof AuthResponseSchema>;
 
 export const UserSummarySchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   email: z.string().email(),
   role: UserRoleSchema,
   createdAt: z.string(),

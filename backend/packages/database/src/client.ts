@@ -9,6 +9,16 @@ export interface DatabaseHandle {
   checkConnection: () => Promise<boolean>;
 }
 
+export function getPostgresErrorCode(error: unknown): string | undefined {
+  let current: unknown = error;
+  for (let depth = 0; depth < 5 && current && typeof current === "object"; depth++) {
+    const code = (current as { code?: unknown }).code;
+    if (typeof code === "string" && code.length > 0) return code;
+    current = (current as { cause?: unknown }).cause;
+  }
+  return undefined;
+}
+
 export function cleanConnectionString(url: string): string {
   try {
     const parsed = new URL(url);

@@ -43,8 +43,8 @@ export const InitUploadRequestSchema = z
 export type InitUploadRequest = z.infer<typeof InitUploadRequestSchema>;
 
 export const InitUploadResponseSchema = z.object({
-  uploadId: z.string().uuid(),
-  mediaId: z.string().uuid(),
+  uploadId: z.guid(),
+  mediaId: z.guid(),
   objectKey: z.string().min(1),
   presignedUrl: z.string().url(),
   expiresAt: z.string().datetime(),
@@ -53,12 +53,12 @@ export type InitUploadResponse = z.infer<typeof InitUploadResponseSchema>;
 
 export const CompleteUploadResponseSchema = z.object({
   status: z.enum(["UPLOADED", "ALREADY_COMPLETED"]),
-  mediaId: z.string().uuid(),
-  assetId: z.string().uuid(),
+  mediaId: z.guid(),
+  assetId: z.guid(),
   objectKey: z.string(),
   sizeBytes: z.number().int().nonnegative(),
   processingStatus: z.enum(["QUEUED", "PROCESSING", "READY", "FAILED"]),
-  processingRunId: z.string().uuid(),
+  processingRunId: z.guid(),
 });
 export type CompleteUploadResponse = z.infer<typeof CompleteUploadResponseSchema>;
 
@@ -66,9 +66,9 @@ export const UploadSessionStatusSchema = z.enum(["UPLOADING", "UPLOADED", "EXPIR
 export type UploadSessionStatus = z.infer<typeof UploadSessionStatusSchema>;
 
 export const UploadSessionDetailSchema = z.object({
-  id: z.string().uuid(),
-  userId: z.string().uuid(),
-  mediaId: z.string().uuid().nullable(),
+  id: z.guid(),
+  userId: z.guid(),
+  mediaId: z.guid().nullable(),
   objectKey: z.string(),
   filename: z.string(),
   mimeType: z.string(),

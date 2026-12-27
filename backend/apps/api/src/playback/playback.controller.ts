@@ -84,7 +84,7 @@ export class PlaybackController {
     @Body() body: unknown,
     @Req() req: FastifyRequest,
   ) {
-    const parsedId = z.string().uuid().safeParse(sessionId);
+    const parsedId = z.guid().safeParse(sessionId);
     const parsedBody = api.PlaybackPlayingRequestSchema.safeParse(body === undefined ? {} : body);
     if (!parsedId.success || !parsedBody.success) {
       throw new BadRequestException("Invalid playback confirmation");

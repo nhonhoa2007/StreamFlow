@@ -31,7 +31,7 @@ const MovieIdSchema = z
   .min(1)
   .max(255)
   .regex(/^[A-Za-z0-9._:-]+$/);
-const SessionIdSchema = z.string().uuid();
+const SessionIdSchema = z.guid();
 
 @Controller("v1/library/kkphim")
 @ApiTags("KKPhim library")

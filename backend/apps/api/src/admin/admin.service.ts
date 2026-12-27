@@ -10,6 +10,7 @@ import type { Actor, AdminCreateMedia, AdminUpdateMedia } from "@streamflow/cont
 import {
   type DatabaseHandle,
   SubmissionConflictError,
+  getPostgresErrorCode,
   mediaArtistsTable,
   mediaTable,
   requestMediaDeletion,
@@ -54,8 +55,7 @@ export class AdminService {
         return media;
       });
     } catch (err: unknown) {
-      const code = (err as { code?: string })?.code;
-      if (code === "23505") {
+      if (getPostgresErrorCode(err) === "23505") {
         throw new BadRequestException("Media with this slug already exists");
       }
       throw err;

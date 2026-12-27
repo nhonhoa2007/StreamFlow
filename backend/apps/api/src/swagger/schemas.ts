@@ -30,13 +30,13 @@ export const Deleted = z.object({ status: z.literal("deleted") });
 export const RemovalQueued = z.object({ status: z.literal("removal_queued") });
 export const FavoriteResult = StatusOk.extend({ favorited: z.boolean() });
 export const PlaylistItem = PlaylistItemDetailSchema.omit({ media: true }).extend({
-  playlistId: z.string().uuid(),
+  playlistId: z.guid(),
 });
 export const PlaylistReordered = z.object({ newVersion: z.number().int().positive() });
 export const TranscodeQueued = z.object({ jobId: z.string(), status: z.string() });
 export const UploadCleanup = z.object({ expiredCount: z.number().int().nonnegative() });
 export const Thumbnail = z.object({
-  mediaId: z.string().uuid(),
+  mediaId: z.guid(),
   objectKey: z.string(),
   thumbnailUrl: z.string().url(),
 });

@@ -25,13 +25,13 @@ export const PublicationStatusSchema = z.enum([
 export type PublicationStatus = z.infer<typeof PublicationStatusSchema>;
 
 export const ActorSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   role: z.enum(["USER", "ADMIN"]),
 });
 export type Actor = z.infer<typeof ActorSchema>;
 
 export const VersionedMediaInputSchema = z.object({
-  mediaId: z.string().uuid(),
+  mediaId: z.guid(),
   expectedVersion: z.number().int().positive(),
 });
 export type VersionedMediaInput = z.infer<typeof VersionedMediaInputSchema>;
@@ -53,11 +53,11 @@ export const RejectReviewSchema = VersionedMediaInputSchema.extend({
 export type RejectReview = z.infer<typeof RejectReviewSchema>;
 
 export const SubmissionDetailSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   type: MediaTypeSchema,
   title: z.string().min(1).max(255),
   description: z.string().nullable(),
-  ownerId: z.string().uuid().nullable(),
+  ownerId: z.guid().nullable(),
   ownerEmail: z.string().email().nullable().optional(),
   version: z.number().int().positive(),
   processingStatus: ProcessingStatusSchema,
@@ -70,7 +70,7 @@ export const SubmissionDetailSchema = z.object({
   submittedAt: z.string().datetime().nullable(),
   createdAt: z.string().datetime(),
   updatedAt: z.string().datetime(),
-  processingRunId: z.string().uuid().nullable(),
+  processingRunId: z.guid().nullable(),
 });
 export type SubmissionDetail = z.infer<typeof SubmissionDetailSchema>;
 
@@ -96,8 +96,8 @@ export const DerivativeObjectSchema = z.object({
 export type DerivativeObject = z.infer<typeof DerivativeObjectSchema>;
 
 export const SourceSnapshotSchema = z.object({
-  assetId: z.string().uuid(),
-  mediaId: z.string().uuid(),
+  assetId: z.guid(),
+  mediaId: z.guid(),
   bucket: z.string().min(1),
   key: z.string().min(1),
   etag: z.string().min(1),
@@ -114,28 +114,28 @@ export const MediaTaskPayloadSchema = z
   .discriminatedUnion("kind", [
     z.object({
       kind: z.literal("TRANSCODE"),
-      mediaId: z.string().uuid(),
+      mediaId: z.guid(),
       mediaVersion: z.number().int().positive(),
-      runId: z.string().uuid(),
-      sourceAssetId: z.string().uuid(),
+      runId: z.guid(),
+      sourceAssetId: z.guid(),
     }),
     z.object({
       kind: z.literal("PUBLISH"),
-      mediaId: z.string().uuid(),
+      mediaId: z.guid(),
       mediaVersion: z.number().int().positive(),
-      runId: z.string().uuid(),
-      reviewId: z.string().uuid(),
+      runId: z.guid(),
+      reviewId: z.guid(),
     }),
     z.object({
       kind: z.literal("DELETE"),
-      mediaId: z.string().uuid().optional(),
-      runId: z.string().uuid().optional(),
-      uploadSessionId: z.string().uuid().optional(),
+      mediaId: z.guid().optional(),
+      runId: z.guid().optional(),
+      uploadSessionId: z.guid().optional(),
       privatePrefixes: z.array(z.string()).default([]),
       publicPrefixes: z.array(z.string()).default([]),
       reconcile: z.boolean().optional(),
     }),
-    z.object({ kind: z.literal("INVALIDATE_CACHE"), mediaId: z.string().uuid() }),
+    z.object({ kind: z.literal("INVALIDATE_CACHE"), mediaId: z.guid() }),
   ])
   .superRefine((value, ctx) => {
     if (value.kind === "DELETE" && !value.mediaId && !value.runId && !value.uploadSessionId) {

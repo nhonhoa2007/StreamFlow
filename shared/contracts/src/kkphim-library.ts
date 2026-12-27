@@ -83,7 +83,7 @@ export const KkphimPlaybackStartInputSchema = z.object({
 export type KkphimPlaybackStartInput = z.infer<typeof KkphimPlaybackStartInputSchema>;
 
 export const KkphimPlaybackStartResponseSchema = z.object({
-  sessionId: z.string().uuid(),
+  sessionId: z.guid(),
   positionMs: PositionSchema,
   lastSequence: SequenceSchema,
 });

@@ -17,6 +17,7 @@ import {
   createPlaylist,
   deletePlaylist,
   getPlaylistDetail,
+  getPostgresErrorCode,
   listPlaylistsForUser,
   removePlaylistItem,
   reorderPlaylistItemsWithOCC,
@@ -82,8 +83,7 @@ export class PlaylistService {
         throw new NotFoundException("Playlist not found");
       }
       if (msg === "MEDIA_NOT_FOUND") throw new NotFoundException("Media item not found");
-      const code = (err as { code?: string })?.code;
-      if (code === "23505") {
+      if (getPostgresErrorCode(err) === "23505") {
         throw new BadRequestException("Media item already in playlist");
       }
       throw err;

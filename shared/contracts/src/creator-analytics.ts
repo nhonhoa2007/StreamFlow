@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const CreatorAnalyticsItemSchema = z.object({
-  mediaId: z.string().uuid(),
+  mediaId: z.guid(),
   title: z.string().min(1),
   playbackStarts7d: z.number().int().nonnegative(),
   playbackStarts30d: z.number().int().nonnegative(),
