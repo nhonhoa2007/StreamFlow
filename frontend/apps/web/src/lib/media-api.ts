@@ -434,6 +434,7 @@ export async function startPlayback(
   token: string,
   mediaId: string,
   baseUrl?: string,
+  signal?: AbortSignal,
 ): Promise<{ data?: StartPlaybackResponse; error?: string }> {
   const apiHost = getApiBaseUrl(baseUrl);
   try {
@@ -442,6 +443,7 @@ export async function startPlayback(
       token,
       {
         method: "POST",
+        ...(signal ? { signal } : {}),
       },
     );
     if (!res.ok) return { error: "Unable to start playback." };
@@ -507,11 +509,13 @@ export async function toggleFavorite(
 export async function fetchPlaybackManifest(
   mediaId: string,
   baseUrl?: string,
+  signal?: AbortSignal,
 ): Promise<{ data?: PlaybackManifestResponse; error?: string }> {
   const apiHost = getApiBaseUrl(baseUrl);
   try {
     const res = await fetch(`${apiHost}/v1/playback/${mediaId}/manifest`, {
       cache: "no-store",
+      ...(signal ? { signal } : {}),
     });
 
     if (!res.ok) {

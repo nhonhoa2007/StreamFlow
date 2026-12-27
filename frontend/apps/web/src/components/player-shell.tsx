@@ -50,9 +50,36 @@ export function PlayerShell() {
   const revision = state.revision;
   const playbackRequestId = state.requestId;
   const sessionPending = state.sessionPending;
+  const manifest = useRef<{
+    revision: number;
+    requestId: number;
+    result: ReturnType<typeof fetchPlaybackManifest>;
+  } | null>(null);
+  useEffect(() => {
+    if (!mediaId) return;
+    const controller = new AbortController();
+    manifest.current = {
+      revision,
+      requestId: playbackRequestId,
+      result: fetchPlaybackManifest(mediaId, undefined, controller.signal),
+    };
+    return () => {
+      controller.abort();
+      manifest.current = null;
+    };
+  }, [mediaId, revision, playbackRequestId]);
+
   useEffect(() => {
     const video = mediaRef.current;
-    if (!mediaId || !video || sessionPending) return;
+    const pendingManifest = manifest.current;
+    if (
+      !mediaId ||
+      !video ||
+      sessionPending ||
+      pendingManifest?.revision !== revision ||
+      pendingManifest.requestId !== playbackRequestId
+    )
+      return;
     let cancelled = false;
     loaded.current = false;
     lastSave.current = 0;
@@ -70,7 +97,7 @@ export function PlayerShell() {
         error: "Không thể phát nội dung này. Kiểm tra kết nối rồi thử lại.",
       });
     };
-    fetchPlaybackManifest(mediaId)
+    pendingManifest.result
       .then((result) => {
         if (
           cancelled ||

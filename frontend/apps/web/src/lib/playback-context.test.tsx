@@ -138,6 +138,7 @@ function mountProvider() {
     flushRef: { current: (() => void) | null };
     play: (item: MediaItem, positionMs?: number) => Promise<void>;
     enqueue: (item: MediaItem) => void;
+    notice: string;
   };
   function render() {
     hookRuntime.begin();
@@ -266,5 +267,50 @@ describe("PlaybackProvider owner isolation", () => {
     ctx = provider.render();
     expect(ctx.state.currentItem).toBeNull();
     expect(ctx.state.sessionId).toBeNull();
+  });
+});
+
+describe("PlaybackProvider start deadline", () => {
+  it("allows playback after three seconds and discards a late start response", async () => {
+    vi.useFakeTimers();
+    try {
+      authState.user = { id: "user-a", email: "a@example.com", role: "USER" };
+      authState.accessToken = "token-a";
+      const pending = deferred<{
+        data: { sessionId: string; mediaId: string; positionMs: number };
+      }>();
+      apiMocks.startPlayback.mockReturnValueOnce(pending.promise);
+      const provider = mountProvider();
+
+      const playing = provider.render().play(video, 8_000);
+      expect(provider.render().state.sessionPending).toBe(true);
+      const signal = apiMocks.startPlayback.mock.calls[0]?.[3] as AbortSignal;
+      expect(signal.aborted).toBe(false);
+
+      await vi.advanceTimersByTimeAsync(2_999);
+      expect(provider.render().state.sessionPending).toBe(true);
+      await vi.advanceTimersByTimeAsync(1);
+      await playing;
+
+      let ctx = provider.render();
+      expect(signal.aborted).toBe(true);
+      expect(ctx.state).toMatchObject({
+        sessionPending: false,
+        sessionId: null,
+        positionMs: 8_000,
+      });
+      expect(ctx.notice).toContain("Chưa đồng bộ được tiến độ");
+      ctx.dispatch({ type: "PROGRESS", positionMs: 12_000 });
+      pending.resolve({ data: { sessionId: "late", mediaId: video.id, positionMs: 1_000 } });
+      await pending.promise;
+      ctx = provider.render();
+      expect(ctx.state).toMatchObject({
+        sessionPending: false,
+        sessionId: null,
+        positionMs: 12_000,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

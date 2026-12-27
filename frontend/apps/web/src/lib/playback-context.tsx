@@ -42,6 +42,7 @@ type PlaybackContextValue = {
   notice: string;
   setNotice: (notice: string) => void;
 };
+const PLAYBACK_START_TIMEOUT_MS = 3_000;
 const PlaybackContext = createContext<PlaybackContextValue | null>(null);
 export function PlaybackProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(playbackReducer, initialPlaybackState);
@@ -54,6 +55,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   const mediaRef = useRef<HTMLVideoElement>(null);
   const flushRef = useRef<(() => void) | null>(null);
   const requestId = useRef(0);
+  const pendingStart = useRef<AbortController | null>(null);
   const discoveryPlayback = useRef(new DiscoveryPlaybackTracker());
   const playbackActivity = useRef(new PlaybackActivityTracker());
 
@@ -62,16 +64,26 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
     previousOwner.current = ownerId;
     mediaRef.current?.pause();
     requestId.current += 1;
+    pendingStart.current?.abort();
     discoveryPlayback.current.clear();
     playbackActivity.current.clear();
     setNotice("");
     dispatch({ type: "RESET_OWNER" });
   }, [ownerId]);
 
+  useEffect(
+    () => () => {
+      requestId.current += 1;
+      pendingStart.current?.abort();
+    },
+    [],
+  );
+
   const play = useCallback(
     async (item: MediaItem, positionMs?: number, attribution?: DiscoveryAttribution) => {
       flushRef.current?.();
       const request = ++requestId.current;
+      pendingStart.current?.abort();
       const requestedOwner = ownerId;
       clearDiscoverySelection();
       discoveryPlayback.current.begin(request, item.id, accessToken, attribution);
@@ -85,9 +97,22 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
       });
       setNotice("");
       if (accessToken) {
-        const result = await startPlayback(accessToken, item.id);
+        const controller = new AbortController();
+        pendingStart.current = controller;
+        // Auth renewal can outlive the start request, so release the player on abort.
+        const cancelled = new Promise<null>((resolve) => {
+          controller.signal.addEventListener("abort", () => resolve(null), { once: true });
+        });
+        const timeout = setTimeout(() => controller.abort(), PLAYBACK_START_TIMEOUT_MS);
+        const result = await Promise.race([
+          startPlayback(accessToken, item.id, undefined, controller.signal),
+          cancelled,
+        ]).finally(() => {
+          clearTimeout(timeout);
+          if (pendingStart.current === controller) pendingStart.current = null;
+        });
         if (request !== requestId.current || currentOwner.current !== requestedOwner) return;
-        if (result.data) {
+        if (result?.data) {
           playbackActivity.current.setSession(request, result.data.sessionId);
           dispatch({
             type: "SESSION",
@@ -122,6 +147,7 @@ export function PlaybackProvider({ children }: { children: ReactNode }) {
   const close = () => {
     flushRef.current?.();
     requestId.current++;
+    pendingStart.current?.abort();
     discoveryPlayback.current.clear();
     playbackActivity.current.clear();
     dispatch({ type: "CLOSE" });

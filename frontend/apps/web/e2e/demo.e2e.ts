@@ -138,6 +138,36 @@ test("a guest can discover and play the generated HLS video and audio", async ({
   await playSample(page, audio, "Nghe ngay", 0.1);
 });
 
+test("a stalled session start still allows signed-in HLS playback", async ({ page }) => {
+  await openSample(page, video);
+  await registerThroughWeb(page);
+  let release!: () => void;
+  const stalled = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let starts = 0;
+  await page.route("**/v1/playback/*/start", async (route) => {
+    starts++;
+    await stalled;
+    await route.abort();
+  });
+  try {
+    await page.getByRole("button", { name: "Xem ngay", exact: true }).click();
+    const player = page.getByRole("dialog");
+    await expect
+      .poll(
+        () => player.locator("video").evaluate((element: HTMLVideoElement) => element.currentTime),
+        {
+          timeout: 10_000,
+        },
+      )
+      .toBeGreaterThan(0.1);
+    expect(starts).toBe(1);
+  } finally {
+    release();
+  }
+});
+
 test("an expired access token refreshes during a favorite and the user can resume playback", async ({
   page,
 }) => {
