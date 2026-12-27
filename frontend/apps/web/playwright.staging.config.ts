@@ -34,7 +34,11 @@ export default defineConfig({
     browserName: "chromium",
     ignoreHTTPSErrors: true,
     viewport: { width: 1365, height: 900 },
-    launchOptions: { args: ["--autoplay-policy=no-user-gesture-required"] },
+    launchOptions: {
+      args: ["--autoplay-policy=no-user-gesture-required"],
+      // Pace smoke test actions to stay within the staging edge request budget.
+      slowMo: 250,
+    },
     // Auth forms and network traces contain credentials/tokens. Keep automatic
     // artifacts off; tests explicitly capture only public guest screenshots.
     trace: "off",
