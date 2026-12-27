@@ -99,6 +99,29 @@ export function firstHlsReference(playlist) {
   return reference.trim();
 }
 
+export async function waitForPublishedCatalog(expect, mediaId, wait = delay) {
+  // Publication queues a separate catalog cache invalidation task.
+  const signal = AbortSignal.timeout(10_000);
+  while (!signal.aborted) {
+    const { data } = await expect("Public catalog", "/v1/media?limit=50", { signal });
+    requireSmoke(
+      Array.isArray(data?.items) &&
+        data.items.every((item) => typeof item?.id === "string" && item.id.length > 0) &&
+        typeof data.hasMore === "boolean" &&
+        (data.nextCursor === null || typeof data.nextCursor === "string"),
+      "Public catalog returned a malformed page",
+    );
+    if (data.items.some((item) => item.id === mediaId)) return;
+
+    try {
+      await wait(1000, undefined, { signal });
+    } catch (error) {
+      if (!signal.aborted) throw error;
+    }
+  }
+  throw new SmokeFailure("Catalog is empty or missing the published fixture");
+}
+
 export async function runStagingSmoke(options) {
   const startedAt = new Date().toISOString();
   const runId = `${Date.now()}-${randomUUID().slice(0, 8)}`;
@@ -147,13 +170,19 @@ export async function runStagingSmoke(options) {
     }
   }
 
-  async function request(label, route, { actor, method = "GET", body, headers = {}, raw } = {}) {
+  async function request(
+    label,
+    route,
+    { actor, method = "GET", body, headers = {}, raw, signal } = {},
+  ) {
     const url = loopbackUrl(route, `${options.apiBase}/`);
-    await delay(Math.max(0, 225 - (Date.now() - lastRequestAt)));
-    lastRequestAt = Date.now();
-    const start = performance.now();
+    let start;
     let response;
+    let buffer;
     try {
+      await delay(Math.max(0, 225 - (Date.now() - lastRequestAt)), undefined, { signal });
+      lastRequestAt = Date.now();
+      start = performance.now();
       response = await fetch(url, {
         method,
         headers: {
@@ -163,12 +192,12 @@ export async function runStagingSmoke(options) {
         },
         body: body === undefined ? undefined : raw ? body : JSON.stringify(body),
         redirect: "error",
-        signal: AbortSignal.timeout(15_000),
+        signal: signal ?? AbortSignal.timeout(15_000),
       });
+      buffer = new Uint8Array(await response.arrayBuffer());
     } catch {
       throw new SmokeFailure(`${label} could not be reached`);
     }
-    const buffer = new Uint8Array(await response.arrayBuffer());
     const upstream = response.headers.get("x-streamflow-upstream");
     if (upstream && /^(?:[\d.]+|api-[12]):\d+$/.test(upstream)) upstreams.add(upstream);
     report.httpSamples.push({
@@ -610,12 +639,7 @@ export async function runStagingSmoke(options) {
     );
 
     await check("Guest nonempty catalog, detail, and complete HLS graph", async () => {
-      const catalog = await expect("Public catalog", "/v1/media?limit=50");
-      requireSmoke(
-        catalog.data?.items?.length > 0 &&
-          catalog.data.items.some((item) => item.id === state.media.id),
-        "Catalog is empty or missing the published fixture",
-      );
+      await waitForPublishedCatalog(expect, state.media.id);
       const item = await expect("Public media detail", `/v1/media/${state.media.id}`);
       requireSmoke(item.data.id === state.media.id, "Public media detail does not match fixture");
       const manifest = await expect(

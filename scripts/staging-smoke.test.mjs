@@ -8,6 +8,7 @@ import {
   loopbackUrl,
   parseStagingArgs,
   runStagingSmoke,
+  waitForPublishedCatalog,
   writePrivateState,
 } from "./staging-smoke.mjs";
 
@@ -77,6 +78,97 @@ test("HLS graph rejects empty playlists instead of accepting a vacuous playback 
     firstHlsReference("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\n360p.m3u8\n"),
     "360p.m3u8",
   );
+});
+
+const publishedFixture = { id: "published-fixture" };
+const previousCatalogItem = { id: "previous-item" };
+
+function catalogPage(items) {
+  return { data: { items, hasMore: false, nextCursor: null } };
+}
+
+test("catalog waits for the published fixture after stale and empty pages", async () => {
+  const pages = [
+    catalogPage([previousCatalogItem]),
+    catalogPage([]),
+    catalogPage([publishedFixture]),
+  ];
+  const waits = [];
+  await waitForPublishedCatalog(
+    async (label, route) => {
+      assert.equal(label, "Public catalog");
+      assert.equal(route, "/v1/media?limit=50");
+      return pages.shift();
+    },
+    publishedFixture.id,
+    async (ms) => {
+      waits.push(ms);
+    },
+  );
+  assert.equal(pages.length, 0);
+  assert.deepEqual(waits, [1000, 1000]);
+});
+
+test("catalog stops missing-fixture retries at the shared ten-second deadline", async (context) => {
+  const controller = new AbortController();
+  const timeout = context.mock.method(AbortSignal, "timeout", () => controller.signal);
+  const expectCatalog = context.mock.fn(async (_label, _route, { signal }) => {
+    assert.equal(signal, controller.signal);
+    return catalogPage([previousCatalogItem]);
+  });
+  let elapsed = 0;
+  await assert.rejects(
+    waitForPublishedCatalog(expectCatalog, publishedFixture.id, async (ms, _value, { signal }) => {
+      assert.equal(signal, controller.signal);
+      elapsed += ms;
+      if (elapsed >= 10_000) controller.abort();
+      signal.throwIfAborted();
+    }),
+    /Catalog is empty or missing the published fixture/,
+  );
+  assert.equal(timeout.mock.callCount(), 1);
+  assert.deepEqual(timeout.mock.calls[0].arguments, [10_000]);
+  assert.equal(elapsed, 10_000);
+  assert.equal(expectCatalog.mock.callCount(), 10);
+});
+
+test("catalog fails immediately on malformed pages even when an item matches", async (context) => {
+  for (const page of [
+    {},
+    catalogPage("not an array"),
+    catalogPage([previousCatalogItem, {}]),
+    catalogPage([publishedFixture, null]),
+    { data: { items: [previousCatalogItem], hasMore: "false", nextCursor: null } },
+  ]) {
+    const expectCatalog = context.mock.fn(async () => page);
+    await assert.rejects(
+      waitForPublishedCatalog(expectCatalog, publishedFixture.id, async () => {
+        assert.fail("A malformed page should fail before waiting");
+      }),
+      /Public catalog returned a malformed page/,
+    );
+    assert.equal(expectCatalog.mock.callCount(), 1);
+  }
+});
+
+test("catalog does not retry HTTP, invalid JSON, or transport failures", async (context) => {
+  for (const message of [
+    "Public catalog returned HTTP 503",
+    "Public catalog returned invalid JSON",
+    "Public catalog could not be reached",
+  ]) {
+    const error = new Error(message);
+    const expectCatalog = context.mock.fn(async () => {
+      throw error;
+    });
+    await assert.rejects(
+      waitForPublishedCatalog(expectCatalog, publishedFixture.id, async () => {
+        assert.fail("A failed request should stop before waiting");
+      }),
+      (failure) => failure === error,
+    );
+    assert.equal(expectCatalog.mock.callCount(), 1);
+  }
 });
 
 test("failed readiness writes a sanitized failure report and makes no auth mutations", async () => {
