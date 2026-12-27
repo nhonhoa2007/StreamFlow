@@ -31,7 +31,7 @@ export function KkphimEpisodePlayer({
   const [error, setError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [progressError, setProgressError] = useState(false);
-  const resumeApplied = useRef(false);
+  const resumeState = useRef<"metadata" | "seeking" | "ready">("metadata");
   const lastSavedPosition = useRef(resumePositionMs);
   const tracker = useMemo(() => {
     if (!accessToken || !playbackSessionId) return null;
@@ -43,7 +43,9 @@ export function KkphimEpisodePlayer({
 
   function saveProgress(force = false): Promise<void> {
     const video = videoRef.current;
-    if (!video || !tracker || mode !== "stream") return Promise.resolve();
+    if (!video || !tracker || mode !== "stream" || resumeState.current !== "ready") {
+      return Promise.resolve();
+    }
     const positionMs = Math.max(0, Math.floor(video.currentTime * 1000));
     if (!force && Math.abs(positionMs - lastSavedPosition.current) < 10_000) {
       return Promise.resolve();
@@ -60,7 +62,7 @@ export function KkphimEpisodePlayer({
     setError(false);
     setLoading(true);
     setProgressError(false);
-    resumeApplied.current = false;
+    resumeState.current = "metadata";
     lastSavedPosition.current = resumePositionMs;
     const video = videoRef.current;
     if (mode !== "stream" || !video || !episode.streamUrl) return;
@@ -128,15 +130,19 @@ export function KkphimEpisodePlayer({
               onLoadedMetadata={() => {
                 setLoading(false);
                 const video = videoRef.current;
-                if (!resumeApplied.current && video && resumePositionMs > 0) {
+                if (!video || resumeState.current !== "metadata") return;
+                if (resumePositionMs > 0) {
                   const requested = resumePositionMs / 1000;
                   video.currentTime =
                     Number.isFinite(video.duration) && video.duration > 0
                       ? Math.min(requested, Math.max(0, video.duration - 1))
                       : requested;
                 }
-                resumeApplied.current = true;
-                void video?.play().catch(() => {});
+                resumeState.current = video.seeking ? "seeking" : "ready";
+                void video.play().catch(() => {});
+              }}
+              onSeeked={() => {
+                if (resumeState.current === "seeking") resumeState.current = "ready";
               }}
               onPlaying={() => setLoading(false)}
               onWaiting={() => setLoading(true)}
