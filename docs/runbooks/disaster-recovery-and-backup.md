@@ -3,7 +3,7 @@
 - **Target Systems:** PostgreSQL Primary Cluster, MinIO/S3 Media Storage, Redis State
 - **Target Objectives:** RPO < 1 Hour | RTO < 30 Minutes
 - **Author:** StreamFlow SRE & Data Reliability Team
-- **Status:** Staging cut over to the encrypted Cloudflare R2 v2 repository on 2026-12-27 and verified an exact-snapshot restore using a separate recovery kit on the staging host. Replacement-host recovery remains unverified. The 2026-12-03 same-host full-service sample recorded a 21-minute snapshot-age proxy and a 118.536-second RTO. See [Experiment 027](../experiments/027-full-service-recovery-rpo-rto.md), [Experiment 028](../experiments/028-automatic-local-backups-and-wal.md) and [Experiment 029](../experiments/029-r2-offsite-backups.md).
+- **Status** — On 2026-12-28 a fresh QEMU guest restored R2 v2 and passed API and browser acceptance in 226.309 seconds on the staging hardware. Independent physical-host recovery and actual write loss remain unverified. See [Experiment 033](../experiments/033-qemu-r2-recovery.md) for timing boundaries, [Experiment 027](../experiments/027-full-service-recovery-rpo-rto.md) for the prior local drill, [Experiment 028](../experiments/028-automatic-local-backups-and-wal.md) for WAL and [Experiment 029](../experiments/029-r2-offsite-backups.md) for R2.
 
 ---
 
@@ -390,9 +390,10 @@ below is an example. **Skip step 1 for drills and host-loss restores.**
 ---
 
 ### 3.2 Playbook B: Total Hardware Failure (Restore from R2 Snapshot)
-Use this procedure when the original host is unavailable. The 2026-12-27 drill
-ran on the staging host. Recovery on an independent replacement host remains
-unverified.
+Use this procedure when the original host is unavailable. The
+[2026-12-28 QEMU drill](../experiments/033-qemu-r2-recovery.md) used a fresh
+guest on the staging hardware. For a physical host-loss drill, obtain images
+and recovery credentials independently of the original host.
 
 1. Provision a private replacement host with Docker, Node.js 22 or newer, and
    this repository checkout. Obtain `repository.json`, `r2.env`, and

@@ -1,0 +1,162 @@
+{
+  "scope": "Prepared QEMU/KVM guest on the staging hardware. Fresh encrypted disk and Docker daemon. No independent host-loss claim.",
+  "release": "2ae265a078a689e5400b33a0a1cecb075ba61f2d",
+  "snapshotPrefix": "04dc36266615",
+  "snapshotTimeUtc": "2026-12-28T03:20:30.986838841Z",
+  "timelineUtc": {
+    "recoveryStarted": "2026-12-28T03:25:20.668Z",
+    "verifiedDownloadRecorded": "2026-12-28T03:26:08.597Z",
+    "postgresPromotedBy": "2026-12-28T03:26:38.984Z",
+    "objectsReadBackBy": "2026-12-28T03:27:29.800Z",
+    "httpsReady": "2026-12-28T03:27:48.517Z",
+    "apiSmokeComplete": "2026-12-28T03:28:35.551Z",
+    "browserComplete": "2026-12-28T03:29:06.977Z"
+  },
+  "timing": {
+    "observedRecoveryMs": 226309,
+    "targetRecoveryMs": 1800000,
+    "snapshotAgeAtStartMs": 289682,
+    "measuredDataLossMs": null,
+    "independentHostVerified": false
+  },
+  "postgres": {
+    "base": "20261228T030304Z",
+    "logicalComparison": "20261228T032026Z",
+    "walSegments": ["58", "59", "5A", "5B", "5C"],
+    "replayLSN": "0/5D000000",
+    "latestReplayedCommitUtc": "2026-12-28 03:16:45.509334+00",
+    "publicTables": 33,
+    "rows": 623,
+    "logicalAndPhysicalEqual": true
+  },
+  "objectSet": "20261228T032029Z",
+  "objects": {
+    "buckets": {
+      "streamflow-staging": 66,
+      "streamflow-staging-private": 72
+    },
+    "bytes": 52133370,
+    "sourceAndReadbackSHA256": true
+  },
+  "restoredHttp": {
+    "masters": 6,
+    "publicCount": 66,
+    "denied": 72,
+    "existingSyntheticAccount": {
+      "login": true,
+      "favorite": true,
+      "historyMatch": true
+    }
+  },
+  "guestOnlyFixtureRemoval": {
+    "detailStatus": 404,
+    "masterStatus": 404,
+    "finalPrivateSweepVerified": false
+  },
+  "events": {
+    "beforeSmoke": {
+      "outbox": 78,
+      "consumed": 78
+    },
+    "afterSmoke": {
+      "outbox": 91,
+      "consumed": 91
+    },
+    "analyticsConsumerStartupRestarts": 1
+  },
+  "api": {
+    "counts": {
+      "pass": 17,
+      "fail": 0,
+      "skip": 3
+    },
+    "checks": [
+      {
+        "name": "Gateway readiness and web",
+        "status": "pass"
+      },
+      {
+        "name": "Two ordinary accounts register and log in",
+        "status": "pass"
+      },
+      {
+        "name": "Administrator login and role",
+        "status": "pass"
+      },
+      {
+        "name": "Secure refresh rotation, sign-out and revoked cookie",
+        "status": "pass"
+      },
+      {
+        "name": "Generate and directly upload legal video",
+        "status": "pass"
+      },
+      {
+        "name": "Worker processes upload into private review state",
+        "status": "pass"
+      },
+      {
+        "name": "Private submission and preview ownership",
+        "status": "pass"
+      },
+      {
+        "name": "Reject with reason, notify privately, and prevent duplicate decision",
+        "status": "pass"
+      },
+      {
+        "name": "Edit, resubmit, approve, and publish through worker",
+        "status": "pass"
+      },
+      {
+        "name": "Guest nonempty catalog, detail, and complete HLS graph",
+        "status": "pass"
+      },
+      {
+        "name": "Favorites are account-owned and removable",
+        "status": "pass"
+      },
+      {
+        "name": "Playlist CRUD and cross-account ownership",
+        "status": "pass"
+      },
+      {
+        "name": "Playback progress, resume, playing validation and history privacy",
+        "status": "pass"
+      },
+      {
+        "name": "Discovery feed, impression, selection and synthetic start deduplication",
+        "status": "pass"
+      },
+      {
+        "name": "Recommendations remain disabled and reject identity/cohort overrides",
+        "status": "pass"
+      },
+      {
+        "name": "Admin aggregate endpoints enforce authentication, role and strict queries",
+        "status": "pass"
+      },
+      {
+        "name": "Creator analytics reaches known session starts through event pipeline",
+        "status": "pass"
+      },
+      {
+        "name": "Live KKPhim provider save/resume",
+        "status": "skip"
+      },
+      {
+        "name": "Real recommendation pilot and seven-day retention",
+        "status": "skip"
+      },
+      {
+        "name": "Backup restore and Kubernetes HPA",
+        "status": "skip"
+      }
+    ]
+  },
+  "browser": {
+    "passed": 2,
+    "skipped": 0,
+    "failed": 0,
+    "flaky": 0
+  }
+}
