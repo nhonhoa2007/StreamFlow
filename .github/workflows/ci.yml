@@ -82,6 +82,8 @@ jobs:
       - name: Validate repository, staging smoke, and infrastructure contracts
         run: >
           node --test
+          scripts/dr-recovery-point.test.mjs
+          scripts/dr-await-cleanup.test.mjs
           scripts/staging-smoke.test.mjs
           scripts/acceptance.test.mjs
           scripts/check-layout.test.mjs
